@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Cloud, Dumbbell, FileText } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BarChart3, Dumbbell, FileText } from 'lucide-react';
 import { ActiveWorkoutView } from './components/ActiveWorkoutView';
 import { AnalyticsView } from './components/AnalyticsView';
-import { DriveBackupPanel } from './components/DriveBackupPanel';
 import { HistoryExportView } from './components/HistoryExportView';
 import { db, ensureSeeded } from './db/database';
+import {
+  markPendingLocalChanges,
+  pushAutoSyncNow,
+  runAutoSyncCycle,
+  type AutoSyncStatus,
+} from './services/autoSync';
 import type { Exercise, WorkoutSession, WorkoutTemplate } from './types/workout';
 
-type NavTab = 'workout' | 'progress' | 'history' | 'backup';
+type NavTab = 'workout' | 'progress' | 'history';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Dumbbell }> = [
   { id: 'workout', label: 'Workout', icon: Dumbbell },
   { id: 'progress', label: 'Progress', icon: BarChart3 },
   { id: 'history', label: 'History', icon: FileText },
-  { id: 'backup', label: 'Backup', icon: Cloud },
 ];
 
 export default function App() {
@@ -22,6 +26,11 @@ export default function App() {
   const [templates, setTemplates] = useState<WorkoutTemplate[]>([]);
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
   const [isReady, setIsReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<AutoSyncStatus>({
+    state: 'idle',
+    lastSyncedAt: null,
+  });
+  const syncTimerRef = useRef<number | null>(null);
 
   const refreshData = useCallback(async () => {
     try {
@@ -40,6 +49,48 @@ export default function App() {
     }
   }, []);
 
+  const triggerSyncCycle = useCallback(async () => {
+    setSyncStatus((prev) => ({ ...prev, state: 'syncing' }));
+    try {
+      const next = await runAutoSyncCycle(refreshData);
+      setSyncStatus(next);
+    } catch {
+      setSyncStatus((prev) => ({ ...prev, state: 'offline' }));
+    }
+  }, [refreshData]);
+
+  const handleDataMutated = useCallback(
+    async (immediate = false) => {
+      await refreshData();
+      markPendingLocalChanges();
+
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+
+      const runPush = async () => {
+        setSyncStatus((prev) => ({ ...prev, state: 'syncing' }));
+        try {
+          const next = await pushAutoSyncNow();
+          setSyncStatus(next);
+        } catch {
+          setSyncStatus((prev) => ({ ...prev, state: 'pending' }));
+        }
+      };
+
+      if (immediate) {
+        void runPush();
+      } else {
+        syncTimerRef.current = window.setTimeout(() => {
+          syncTimerRef.current = null;
+          void runPush();
+        }, 1200);
+      }
+    },
+    [refreshData]
+  );
+
   useEffect(() => {
     if (
       typeof navigator !== 'undefined' &&
@@ -48,10 +99,55 @@ export default function App() {
     ) {
       navigator.storage.persist().catch(() => {});
     }
-    refreshData();
-  }, [refreshData]);
+
+    let cancelled = false;
+    refreshData().then(() => {
+      if (!cancelled) {
+        void triggerSyncCycle();
+      }
+    });
+
+    const handleOnline = () => {
+      void triggerSyncCycle();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void triggerSyncCycle();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [refreshData, triggerSyncCycle]);
 
   const activeSession = sessions.find((s) => s.status === 'active');
+
+  const syncDotClass =
+    syncStatus.state === 'synced'
+      ? 'bg-[#22c55e]'
+      : syncStatus.state === 'syncing'
+        ? 'bg-[#4ade80]'
+        : syncStatus.state === 'pending'
+          ? 'bg-[#f59e0b]'
+          : 'bg-[#7d8594]';
+
+  const syncLabel =
+    syncStatus.state === 'synced'
+      ? 'Synced'
+      : syncStatus.state === 'syncing'
+        ? 'Syncing...'
+        : syncStatus.state === 'pending'
+          ? 'Saved locally'
+          : 'Offline ready';
 
   return (
     <div className="min-h-screen bg-[#0b0c0e] text-[#f4f5f7] selection:bg-[#22c55e] selection:text-[#090a0c]">
@@ -59,7 +155,7 @@ export default function App() {
         Skip to content
       </a>
 
-      {/* Top App Bar — Opaque, 1px hairline, zero blur clutter */}
+      {/* Top App Bar — Opaque, 1px hairline */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0b0c0e]">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
@@ -91,9 +187,12 @@ export default function App() {
                 <span>{activeSession.title}</span>
               </button>
             ) : (
-              <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#7d8594]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" aria-hidden="true" />
-                <span>Offline ready</span>
+              <span
+                className="flex items-center gap-1.5 text-[13px] font-medium text-[#7d8594]"
+                title={syncStatus.detail ?? syncLabel}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${syncDotClass}`} aria-hidden="true" />
+                <span>{syncLabel}</span>
               </span>
             )}
           </div>
@@ -114,29 +213,26 @@ export default function App() {
                 exercises={exercises}
                 templates={templates}
                 sessions={sessions}
-                onSessionUpdated={refreshData}
+                onSessionUpdated={handleDataMutated}
               />
             )}
             {activeTab === 'progress' && <AnalyticsView exercises={exercises} />}
             {activeTab === 'history' && (
               <HistoryExportView
                 sessions={sessions}
-                onSessionsChanged={refreshData}
+                onSessionsChanged={() => handleDataMutated(true)}
               />
-            )}
-            {activeTab === 'backup' && (
-              <DriveBackupPanel onDataRestored={refreshData} />
             )}
           </div>
         )}
       </main>
 
-      {/* Bottom Mobile / Docked Navigation Bar */}
+      {/* Bottom Navigation Bar (3 clean tabs) */}
       <nav
         aria-label="Bottom Navigation"
         className="fixed bottom-0 left-0 right-0 z-30 border-t border-white/[0.08] bg-[#0b0c0e] pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="mx-auto grid max-w-3xl grid-cols-4">
+        <div className="mx-auto grid max-w-3xl grid-cols-3">
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
             const isActive = activeTab === id;
             return (
@@ -153,7 +249,7 @@ export default function App() {
               >
                 {isActive && (
                   <span
-                    className="absolute top-0 left-4 right-4 h-[2px] rounded-full bg-[#22c55e]"
+                    className="absolute top-0 left-6 right-6 h-[2px] rounded-full bg-[#22c55e]"
                     aria-hidden="true"
                   />
                 )}

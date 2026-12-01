@@ -173,12 +173,15 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
     vi.useRealTimers();
   });
 
-  it('navigates across Progress, History & Notes, and Drive & Backup tabs with brand-agnostic data', async () => {
+  it('navigates across Workout, Progress, and History tabs with brand-agnostic data and no Backup tab', async () => {
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText(/Start Lower Session/i)).toBeInTheDocument();
     });
+
+    // Confirm Backup tab has been removed
+    expect(screen.queryByRole('button', { name: /Backup/i })).not.toBeInTheDocument();
 
     // Navigate to Progress tab
     fireEvent.click(screen.getByRole('button', { name: /Progress/i }));
@@ -187,21 +190,10 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
       expect(screen.getAllByText(/Free-Weight 45° Leg Press/i).length).toBeGreaterThan(0);
     });
 
-    // Navigate to History & Notes tab
+    // Navigate to History tab
     fireEvent.click(screen.getByRole('button', { name: /History/i }));
     await waitFor(() => {
       expect(screen.getAllByRole('button', { name: /Copy as Text Log/i }).length).toBeGreaterThan(0);
-    });
-
-    // Navigate to Drive & Backup tab
-    fireEvent.click(screen.getByRole('button', { name: /Backup/i }));
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: /Save \/ Share to Google Drive/i })
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole('button', { name: /Download JSON Backup/i })
-      ).toBeInTheDocument();
     });
   });
 });

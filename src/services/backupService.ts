@@ -263,7 +263,7 @@ export async function getSupabaseServerStatus(): Promise<{
 
 export async function syncWithSupabaseServer(
   direction: 'push' | 'pull'
-): Promise<{ ok: boolean; message: string; syncedAt?: string }> {
+): Promise<{ ok: boolean; code?: string; message: string; syncedAt?: string; imported?: boolean }> {
   try {
     if (direction === 'push') {
       const payload = await exportDatabasePayload();
@@ -274,11 +274,13 @@ export async function syncWithSupabaseServer(
       });
       const data = (await response.json()) as {
         ok?: boolean;
+        code?: string;
         message?: string;
         syncedAt?: string;
       };
       return {
         ok: Boolean(data.ok),
+        code: data.code,
         message:
           data.message ??
           (data.ok ? 'Synced workout data to Supabase.' : 'Failed to push to Supabase.'),
@@ -292,6 +294,7 @@ export async function syncWithSupabaseServer(
     });
     const data = (await response.json()) as {
       ok?: boolean;
+      code?: string;
       message?: string;
       syncedAt?: string;
       payload?: unknown;
@@ -300,6 +303,7 @@ export async function syncWithSupabaseServer(
     if (!data.ok || !data.payload) {
       return {
         ok: false,
+        code: data.code,
         message: data.message ?? 'Failed to pull workout data from Supabase.',
       };
     }
@@ -312,10 +316,12 @@ export async function syncWithSupabaseServer(
       ok: true,
       message: data.message ?? 'Restored workout data from Supabase.',
       syncedAt: data.syncedAt,
+      imported: true,
     };
   } catch (err) {
     return {
       ok: false,
+      code: 'ERROR',
       message:
         err instanceof Error
           ? err.message

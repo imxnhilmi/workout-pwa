@@ -21,7 +21,6 @@ import {
   type ExerciseHistoryAndPB,
 } from '../db/database';
 import { formatSessionAsText } from '../domain/textExport';
-import { syncWithSupabaseServer } from '../services/backupService';
 import type {
   Exercise,
   WorkoutExerciseBlock,
@@ -38,7 +37,7 @@ interface ActiveWorkoutViewProps {
   exercises: Exercise[];
   templates: WorkoutTemplate[];
   sessions?: WorkoutSession[];
-  onSessionUpdated: () => Promise<void> | void;
+  onSessionUpdated: (immediate?: boolean) => Promise<void> | void;
 }
 
 function formatCompactPB(ex: Exercise, stats?: ExerciseHistoryAndPB): string | null {
@@ -223,16 +222,14 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     );
     setTimerRemaining(null);
     setRecentlyCompleted(completed);
-    await onSessionUpdated();
-    // Non-blocking background sync to Supabase when online and server-configured
-    void syncWithSupabaseServer('push').catch(() => {});
+    await onSessionUpdated(true);
   };
 
   const handleDiscardWorkout = async () => {
     if (!activeSession) return;
     await db.sessions.delete(activeSession.id);
     setTimerRemaining(null);
-    await onSessionUpdated();
+    await onSessionUpdated(true);
   };
 
   const handleCopyText = async (session: WorkoutSession) => {

@@ -6,6 +6,7 @@ export interface SupabaseEnvConfig {
 
 export interface SupabaseSyncResult {
   ok: boolean;
+  code?: 'EMPTY' | 'NOT_CONFIGURED' | 'RLS_BLOCKED' | 'TABLE_MISSING' | 'ERROR';
   message: string;
   syncedAt?: string;
   payload?: unknown;
@@ -72,13 +73,14 @@ export async function pushSnapshotToSupabase(
   if (!config) {
     return {
       ok: false,
+      code: 'NOT_CONFIGURED',
       message:
         'Server Supabase credentials (SUPABASE_URL, SUPABASE_API_KEY) are not configured.',
     };
   }
 
   if (!payload || typeof payload !== 'object') {
-    return { ok: false, message: 'Missing backup payload.' };
+    return { ok: false, code: 'ERROR', message: 'Missing backup payload.' };
   }
 
   const now = new Date().toISOString();
@@ -102,6 +104,7 @@ export async function pushSnapshotToSupabase(
       if (res.status === 401 || res.status === 403 || errText.includes('row-level security')) {
         return {
           ok: false,
+          code: 'RLS_BLOCKED',
           message:
             'Supabase blocked the write (RLS policy). Either use your sb_secret key in .env or add an RLS policy for workout_snapshots.',
         };
@@ -109,12 +112,14 @@ export async function pushSnapshotToSupabase(
       if (res.status === 404 || errText.includes('PGRST205') || errText.includes('does not exist')) {
         return {
           ok: false,
+          code: 'TABLE_MISSING',
           message:
             'Table public.workout_snapshots was not found. Run the SQL table setup in your Supabase SQL Editor first.',
         };
       }
       return {
         ok: false,
+        code: 'ERROR',
         message: `Supabase push failed (${res.status}): ${errText || res.statusText}`,
       };
     }
@@ -127,6 +132,7 @@ export async function pushSnapshotToSupabase(
   } catch (err) {
     return {
       ok: false,
+      code: 'ERROR',
       message: err instanceof Error ? err.message : 'Network error reaching Supabase.',
     };
   }
@@ -139,6 +145,7 @@ export async function pullSnapshotFromSupabase(
   if (!config) {
     return {
       ok: false,
+      code: 'NOT_CONFIGURED',
       message:
         'Server Supabase credentials (SUPABASE_URL, SUPABASE_API_KEY) are not configured.',
     };
@@ -158,6 +165,7 @@ export async function pullSnapshotFromSupabase(
       const errText = await res.text().catch(() => '');
       return {
         ok: false,
+        code: res.status === 404 || errText.includes('PGRST205') ? 'TABLE_MISSING' : 'ERROR',
         message: `Supabase pull failed (${res.status}): ${errText || res.statusText}`,
       };
     }
@@ -166,6 +174,7 @@ export async function pullSnapshotFromSupabase(
     if (!Array.isArray(rows) || rows.length === 0 || !rows[0]?.payload) {
       return {
         ok: false,
+        code: 'EMPTY',
         message: 'No backup snapshot found in Supabase yet. Push from a device first.',
       };
     }
@@ -179,6 +188,7 @@ export async function pullSnapshotFromSupabase(
   } catch (err) {
     return {
       ok: false,
+      code: 'ERROR',
       message: err instanceof Error ? err.message : 'Network error reaching Supabase.',
     };
   }
