@@ -21,6 +21,7 @@ import {
   type ExerciseHistoryAndPB,
 } from '../db/database';
 import { formatSessionAsText } from '../domain/textExport';
+import { syncWithSupabaseServer } from '../services/backupService';
 import type {
   Exercise,
   WorkoutExerciseBlock,
@@ -223,6 +224,8 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     setTimerRemaining(null);
     setRecentlyCompleted(completed);
     await onSessionUpdated();
+    // Non-blocking background sync to Supabase when online and server-configured
+    void syncWithSupabaseServer('push').catch(() => {});
   };
 
   const handleDiscardWorkout = async () => {

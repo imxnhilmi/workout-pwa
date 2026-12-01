@@ -231,3 +231,95 @@ export async function syncWithGoogleDriveServer(
     };
   }
 }
+
+export async function getSupabaseServerStatus(): Promise<{
+  configured: boolean;
+  message: string;
+}> {
+  try {
+    const response = await fetch('/api/supabase/status');
+    if (!response.ok) {
+      return {
+        configured: false,
+        message: 'Supabase sync endpoint is not active.',
+      };
+    }
+    const data = (await response.json()) as { configured?: boolean; message?: string };
+    return {
+      configured: Boolean(data.configured),
+      message:
+        data.message ??
+        (data.configured
+          ? 'Supabase cloud sync is configured on the server.'
+          : 'Add SUPABASE_URL and SUPABASE_API_KEY to server .env to enable cloud sync.'),
+    };
+  } catch {
+    return {
+      configured: false,
+      message: 'Supabase sync is unavailable while offline.',
+    };
+  }
+}
+
+export async function syncWithSupabaseServer(
+  direction: 'push' | 'pull'
+): Promise<{ ok: boolean; message: string; syncedAt?: string }> {
+  try {
+    if (direction === 'push') {
+      const payload = await exportDatabasePayload();
+      const response = await fetch('/api/supabase/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload }),
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        message?: string;
+        syncedAt?: string;
+      };
+      return {
+        ok: Boolean(data.ok),
+        message:
+          data.message ??
+          (data.ok ? 'Synced workout data to Supabase.' : 'Failed to push to Supabase.'),
+        syncedAt: data.syncedAt,
+      };
+    }
+
+    const response = await fetch('/api/supabase/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = (await response.json()) as {
+      ok?: boolean;
+      message?: string;
+      syncedAt?: string;
+      payload?: unknown;
+    };
+
+    if (!data.ok || !data.payload) {
+      return {
+        ok: false,
+        message: data.message ?? 'Failed to pull workout data from Supabase.',
+      };
+    }
+
+    const serialized =
+      typeof data.payload === 'string' ? data.payload : JSON.stringify(data.payload);
+    await importDatabasePayload(serialized);
+
+    return {
+      ok: true,
+      message: data.message ?? 'Restored workout data from Supabase.',
+      syncedAt: data.syncedAt,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Network error while communicating with Supabase sync endpoint.',
+    };
+  }
+}

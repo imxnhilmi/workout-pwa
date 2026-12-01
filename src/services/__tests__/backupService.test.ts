@@ -1,13 +1,16 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { driveApiVitePlugin } from '../../../server/driveApiPlugin';
+import { getSupabaseStatusFromEnv } from '../../../server/supabaseSync';
 import { db, ensureSeeded } from '../../db/database';
 import {
   exportDatabasePayload,
   getGoogleDriveServerStatus,
+  getSupabaseServerStatus,
   importDatabasePayload,
   shareOrDownloadBackupFile,
   syncWithGoogleDriveServer,
+  syncWithSupabaseServer,
 } from '../backupService';
 
 describe('Backup & Restore Service', () => {
@@ -192,5 +195,60 @@ describe('Backup & Restore Service', () => {
     const parsed = JSON.parse(bodyText);
     expect(parsed).toHaveProperty('configured', false);
     expect(parsed.message).toMatch(/GOOGLE_CLIENT_ID/);
+  });
+
+  it('syncs push and pull with Supabase server route and never exposes secret keys in status', async () => {
+    const statusMissing = getSupabaseStatusFromEnv({});
+    expect(statusMissing.configured).toBe(false);
+
+    const statusActive = getSupabaseStatusFromEnv({
+      SUPABASE_URL: 'https://example.supabase.co',
+      SUPABASE_API_KEY: 'sb_publishable_secret_test_value',
+    });
+    expect(statusActive.configured).toBe(true);
+    expect(statusActive.message).not.toContain('sb_publishable_secret_test_value');
+
+    const payload = await exportDatabasePayload();
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ configured: true, message: 'Supabase cloud sync is configured on the server.' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const status = await getSupabaseServerStatus();
+    expect(status.configured).toBe(true);
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        message: 'Synced workout data to Supabase.',
+        syncedAt: '2026-12-01T10:00:00.000Z',
+      }),
+    });
+
+    const pushRes = await syncWithSupabaseServer('push');
+    expect(pushRes.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/supabase/push',
+      expect.objectContaining({ method: 'POST' })
+    );
+
+    await db.exercises.clear();
+    expect(await db.exercises.count()).toBe(0);
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        message: 'Pulled latest workout data from Supabase.',
+        syncedAt: '2026-12-01T10:05:00.000Z',
+        payload,
+      }),
+    });
+
+    const pullRes = await syncWithSupabaseServer('pull');
+    expect(pullRes.ok).toBe(true);
+    expect(await db.exercises.count()).toBe(payload.exercises.length);
   });
 });
