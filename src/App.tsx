@@ -147,7 +147,7 @@ export default function App() {
         ? 'Syncing...'
         : syncStatus.state === 'pending'
           ? 'Saved locally'
-          : 'Offline ready';
+          : null;
 
   return (
     <div className="min-h-screen bg-[#0b0c0e] text-[#f4f5f7] selection:bg-[#22c55e] selection:text-[#090a0c]">
@@ -186,7 +186,7 @@ export default function App() {
                 <span className="h-2 w-2 rounded-full bg-[#22c55e]" />
                 <span>{activeSession.title}</span>
               </button>
-            ) : (
+            ) : syncLabel ? (
               <span
                 className="flex items-center gap-1.5 text-[13px] font-medium text-[#7d8594]"
                 title={syncStatus.detail ?? syncLabel}
@@ -194,7 +194,7 @@ export default function App() {
                 <span className={`h-1.5 w-1.5 rounded-full ${syncDotClass}`} aria-hidden="true" />
                 <span>{syncLabel}</span>
               </span>
-            )}
+            ) : null}
           </div>
         </div>
       </header>
