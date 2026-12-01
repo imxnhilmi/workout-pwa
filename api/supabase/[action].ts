@@ -5,14 +5,14 @@ import {
   setApiSecurityHeaders,
   verifySameOrigin,
   verifySyncAuth,
-} from '../../server/apiSecurity';
+} from '../../server/apiSecurity.js';
 import {
   getSupabaseStatusFromEnv,
   pullSnapshotFromSupabase,
   pushSnapshotToSupabase,
   resolveSupabaseConfig,
   type SupabaseSyncResult,
-} from '../../server/supabaseSync';
+} from '../../server/supabaseSync.js';
 
 type VercelRequest = IncomingMessage & {
   query?: Record<string, string | string[] | undefined>;

@@ -6,14 +6,14 @@ import {
   setApiSecurityHeaders,
   verifySameOrigin,
   verifySyncAuth,
-} from './apiSecurity';
+} from './apiSecurity.js';
 import {
   getSupabaseStatusFromEnv,
   pullSnapshotFromSupabase,
   pushSnapshotToSupabase,
   resolveSupabaseConfig,
   type SupabaseSyncResult,
-} from './supabaseSync';
+} from './supabaseSync.js';
 
 function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
   setApiSecurityHeaders(res);

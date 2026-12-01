@@ -1,4 +1,4 @@
-import { isValidBackupPayload } from '../src/domain/backupValidation';
+import { isValidBackupPayload } from '../src/domain/backupValidation.js';
 
 export interface SupabaseEnvConfig {
   url: string;
