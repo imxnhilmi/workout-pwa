@@ -1,15 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Search, TrendingUp } from 'lucide-react';
 import { getAllExercisesHistoryAndPB, type ExerciseHistoryAndPB } from '../db/database';
-import type { Category, Exercise } from '../types/workout';
+import type { Category, Exercise, WorkoutSession } from '../types/workout';
 
 interface AnalyticsViewProps {
   exercises: Exercise[];
+  sessions?: WorkoutSession[];
 }
 
 type MetricType = 'topWeightKg' | 'estimated1RM' | 'totalVolumeKg';
 
-export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
+export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises, sessions }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | Category | 'ready'>('all');
   const [selectedExerciseId, setSelectedExerciseId] = useState<string>(
@@ -32,7 +33,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
     return () => {
       mounted = false;
     };
-  }, [exercises]);
+  }, [exercises, sessions]);
 
   const filteredExercises = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -61,29 +62,34 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
     totalVolumeKg: 'Working volume (kg)',
   };
 
-  // Compute SVG chart coordinates
+  // Compute SVG chart coordinates safely without spread stack limits
   const chartWidth = 560;
   const chartHeight = 200;
   const padX = 48;
   const padY = 28;
   const bottomY = chartHeight - padY;
 
-  const values = points.map((p) => p[metric]);
-  const minVal = values.length > 0 ? Math.min(...values) : 0;
-  const maxVal = values.length > 0 ? Math.max(...values) : 100;
-  const span = maxVal - minVal === 0 ? Math.max(1, Math.abs(maxVal) * 0.2 || 10) : maxVal - minVal;
+  const values = points
+    .map((p) => p[metric])
+    .filter((v) => Number.isFinite(v));
+  const minVal = values.length > 0 ? values.reduce((a, b) => Math.min(a, b), Infinity) : 0;
+  const maxVal = values.length > 0 ? values.reduce((a, b) => Math.max(a, b), -Infinity) : 100;
+  const span =
+    maxVal - minVal === 0 ? Math.max(1, Math.abs(maxVal) * 0.2 || 10) : maxVal - minVal;
 
   const chartCoords = points.map((pt, idx) => {
     const x =
       points.length === 1
         ? chartWidth / 2
         : padX + (idx / (points.length - 1)) * (chartWidth - padX * 2);
-    const val = pt[metric];
+    const rawVal = pt[metric];
+    const val = Number.isFinite(rawVal) ? rawVal : 0;
     const normY = (val - (minVal - span * 0.1)) / (span * 1.2);
     const y = bottomY - normY * (chartHeight - padY * 2);
     return { x, y, val, date: pt.date };
   });
 
+  const labelStep = chartCoords.length > 8 ? Math.ceil(chartCoords.length / 8) : 1;
   const polylinePoints = chartCoords.map((c) => `${c.x},${c.y}`).join(' ');
   const areaPoints =
     chartCoords.length > 1
@@ -178,7 +184,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
         {/* SVG Chart */}
         <div className="bg-[#0e1013] p-4 sm:p-5">
           <div className="mb-2 flex items-center justify-between text-[13px] text-[#a1a7b3]">
-            <span className="font-medium text-[#e2e5ec]">{selectedExercise?.name}</span>
+            <span className="font-medium text-[#e2e5ec]">
+              {selectedExercise?.name ?? 'No exercise selected'}
+            </span>
             <span className="font-mono text-[#4ade80]">{metricLabel[metric]}</span>
           </div>
 
@@ -191,7 +199,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
               viewBox={`0 0 ${chartWidth} ${chartHeight}`}
               className="h-48 w-full overflow-visible"
               role="img"
-              aria-label={`Progression chart for ${selectedExercise?.name}`}
+              aria-label={`Progression chart for ${selectedExercise?.name ?? 'exercise'}`}
             >
               <defs>
                 <linearGradient id="gymlog-area-fill" x1="0" y1="0" x2="0" y2="1">
@@ -234,34 +242,42 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
               )}
 
               {/* Data Points */}
-              {chartCoords.map((pt, idx) => (
-                <g key={idx}>
-                  <circle
-                    cx={pt.x}
-                    cy={pt.y}
-                    r="5"
-                    fill="#22c55e"
-                    stroke="#0e1013"
-                    strokeWidth="2.5"
-                  />
-                  <text
-                    x={pt.x}
-                    y={pt.y - 12}
-                    textAnchor="middle"
-                    className="fill-[#f4f5f7] font-mono text-[12px] font-semibold"
-                  >
-                    {pt.val}
-                  </text>
-                  <text
-                    x={pt.x}
-                    y={chartHeight - 6}
-                    textAnchor="middle"
-                    className="fill-[#7d8594] font-mono text-[11px]"
-                  >
-                    {pt.date.slice(5)}
-                  </text>
-                </g>
-              ))}
+              {chartCoords.map((pt, idx) => {
+                const showLabel =
+                  idx % labelStep === 0 || idx === chartCoords.length - 1;
+                return (
+                  <g key={idx}>
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r="5"
+                      fill="#22c55e"
+                      stroke="#0e1013"
+                      strokeWidth="2.5"
+                    />
+                    {showLabel && (
+                      <>
+                        <text
+                          x={pt.x}
+                          y={pt.y - 12}
+                          textAnchor="middle"
+                          className="fill-[#f4f5f7] font-mono text-[12px] font-semibold"
+                        >
+                          {pt.val}
+                        </text>
+                        <text
+                          x={pt.x}
+                          y={chartHeight - 6}
+                          textAnchor="middle"
+                          className="fill-[#7d8594] font-mono text-[11px]"
+                        >
+                          {pt.date.slice(5)}
+                        </text>
+                      </>
+                    )}
+                  </g>
+                );
+              })}
             </svg>
           )}
         </div>

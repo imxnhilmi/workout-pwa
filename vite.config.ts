@@ -3,14 +3,12 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
-import { driveApiVitePlugin } from './server/driveApiPlugin';
 import { supabaseApiVitePlugin } from './server/supabaseApiPlugin';
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    driveApiVitePlugin(),
     supabaseApiVitePlugin(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -18,6 +16,7 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         cleanupOutdatedCaches: true,
+        navigateFallbackDenylist: [/^\/api\//],
       },
       manifest: {
         name: 'GymLog — Progressive Overload Tracker',
@@ -29,10 +28,22 @@ export default defineConfig({
         orientation: 'portrait',
         icons: [
           {
+            src: '/icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
+            src: '/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
             src: '/icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
       },

@@ -1,4 +1,5 @@
 import { db } from '../db/database';
+import { isValidBackupPayload as validateBackupSchema } from '../domain/backupValidation';
 import type { Exercise, WorkoutSession, WorkoutTemplate } from '../types/workout';
 
 export interface BackupPayload {
@@ -9,45 +10,62 @@ export interface BackupPayload {
   sessions: WorkoutSession[];
 }
 
+const SYNC_AUTH_TOKEN_KEY = 'gymlog_sync_auth_token_v1';
+
+export function getSyncAuthToken(): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(SYNC_AUTH_TOKEN_KEY);
+    return raw && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSyncAuthToken(token: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const trimmed = token.trim();
+      if (trimmed) {
+        localStorage.setItem(SYNC_AUTH_TOKEN_KEY, trimmed);
+      } else {
+        localStorage.removeItem(SYNC_AUTH_TOKEN_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function clearSyncAuthToken(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SYNC_AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export function buildSyncApiHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const token = getSyncAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+export async function safeParseJson<T>(response: Response): Promise<T | null> {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
 function isValidBackupPayload(data: unknown): data is BackupPayload {
-  if (!data || typeof data !== 'object') {
-    return false;
-  }
-  const candidate = data as Record<string, unknown>;
-  if (candidate.version !== 1) {
-    return false;
-  }
-  if (!Array.isArray(candidate.exercises) || !Array.isArray(candidate.sessions)) {
-    return false;
-  }
-  if (candidate.templates !== undefined && !Array.isArray(candidate.templates)) {
-    return false;
-  }
-
-  const exercisesValid = candidate.exercises.every(
-    (ex) =>
-      Boolean(ex) &&
-      typeof ex === 'object' &&
-      typeof (ex as Exercise).id === 'string' &&
-      typeof (ex as Exercise).name === 'string' &&
-      typeof (ex as Exercise).category === 'string'
-  );
-  if (!exercisesValid) {
-    return false;
-  }
-
-  const sessionsValid = candidate.sessions.every(
-    (sess) =>
-      Boolean(sess) &&
-      typeof sess === 'object' &&
-      typeof (sess as WorkoutSession).id === 'string' &&
-      Array.isArray((sess as WorkoutSession).blocks)
-  );
-  if (!sessionsValid) {
-    return false;
-  }
-
-  return true;
+  return validateBackupSchema(data);
 }
 
 export async function exportDatabasePayload(): Promise<BackupPayload> {
@@ -102,7 +120,7 @@ export async function importDatabasePayload(
   };
 }
 
-export async function shareOrDownloadBackupFile(): Promise<'shared' | 'downloaded'> {
+export async function shareOrDownloadBackupFile(): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const payload = await exportDatabasePayload();
   const jsonContent = JSON.stringify(payload, null, 2);
   const dateStamp = new Date().toISOString().slice(0, 10);
@@ -116,12 +134,19 @@ export async function shareOrDownloadBackupFile(): Promise<'shared' | 'downloade
   ) {
     const file = new File([jsonContent], fileName, { type: 'application/json' });
     if (navigator.canShare({ files: [file] })) {
-      await navigator.share({
-        files: [file],
-        title: 'Workout Tracker Backup',
-        text: `Gym Workout Tracker backup (${dateStamp})`,
-      });
-      return 'shared';
+      try {
+        await navigator.share({
+          files: [file],
+          title: 'Workout Tracker Backup',
+          text: `Gym Workout Tracker backup (${dateStamp})`,
+        });
+        return 'shared';
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return 'cancelled';
+        }
+        throw err;
+      }
     }
   }
 
@@ -133,130 +158,68 @@ export async function shareOrDownloadBackupFile(): Promise<'shared' | 'downloade
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
 
   return 'downloaded';
 }
 
-export async function getGoogleDriveServerStatus(): Promise<{
+export interface SupabaseStatusResponse {
   configured: boolean;
   message: string;
-}> {
-  try {
-    const response = await fetch('/api/drive/status');
-    if (!response.ok) {
-      return {
-        configured: false,
-        message: 'Server Google Drive endpoint is not active.',
-      };
-    }
-    const data = (await response.json()) as { configured?: boolean; message?: string };
-    return {
-      configured: Boolean(data.configured),
-      message:
-        data.message ??
-        (data.configured
-          ? 'Server-side Google Drive credentials configured.'
-          : 'Server .env Google Drive credentials are not configured yet.'),
-    };
-  } catch {
-    return {
-      configured: false,
-      message: 'Server Google Drive sync route is unreachable in offline mode.',
-    };
-  }
+  reason?: 'unconfigured' | 'unauthorized' | 'auth_unconfigured' | 'offline' | 'error';
 }
 
-export async function syncWithGoogleDriveServer(
-  direction: 'push' | 'pull'
-): Promise<{ ok: boolean; message: string; syncedAt?: string }> {
+export async function getSupabaseServerStatus(): Promise<SupabaseStatusResponse> {
   try {
-    if (direction === 'push') {
-      const payload = await exportDatabasePayload();
-      const response = await fetch('/api/drive/push', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payload }),
-      });
-      const data = (await response.json()) as {
-        ok?: boolean;
-        message?: string;
-        syncedAt?: string;
-      };
-      return {
-        ok: Boolean(data.ok),
-        message:
-          data.message ??
-          (data.ok
-            ? 'Synced backup to Google Drive.'
-            : 'Failed to push backup to Google Drive.'),
-        syncedAt: data.syncedAt,
-      };
-    }
-
-    const response = await fetch('/api/drive/pull', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    const response = await fetch('/api/supabase/status', {
+      headers: buildSyncApiHeaders(),
     });
-    const data = (await response.json()) as {
-      ok?: boolean;
+    const data = await safeParseJson<{
+      configured?: boolean;
+      code?: string;
       message?: string;
-      syncedAt?: string;
-      payload?: unknown;
-    };
+    }>(response);
 
-    if (!data.ok || !data.payload) {
-      return {
-        ok: false,
-        message: data.message ?? 'Failed to pull backup from Google Drive.',
-      };
-    }
-
-    const serialized =
-      typeof data.payload === 'string' ? data.payload : JSON.stringify(data.payload);
-    await importDatabasePayload(serialized);
-
-    return {
-      ok: true,
-      message: data.message ?? 'Restored backup from Google Drive.',
-      syncedAt: data.syncedAt,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      message:
-        err instanceof Error
-          ? err.message
-          : 'Network error while communicating with Google Drive server endpoint.',
-    };
-  }
-}
-
-export async function getSupabaseServerStatus(): Promise<{
-  configured: boolean;
-  message: string;
-}> {
-  try {
-    const response = await fetch('/api/supabase/status');
-    if (!response.ok) {
+    if (response.status === 401 || data?.code === 'UNAUTHORIZED') {
       return {
         configured: false,
-        message: 'Supabase sync endpoint is not active.',
+        reason: 'unauthorized',
+        message: data?.message ?? 'Sync passphrase required.',
       };
     }
-    const data = (await response.json()) as { configured?: boolean; message?: string };
+
+    if (data?.code === 'AUTH_NOT_CONFIGURED') {
+      return {
+        configured: false,
+        reason: 'auth_unconfigured',
+        message: data.message ?? 'Cloud sync authentication is not configured on the server.',
+      };
+    }
+
+    if (!response.ok || !data) {
+      return {
+        configured: false,
+        reason: response.status >= 500 ? 'offline' : 'error',
+        message: 'Cloud sync endpoint is currently unavailable.',
+      };
+    }
+
     return {
       configured: Boolean(data.configured),
+      reason: data.configured ? undefined : 'unconfigured',
       message:
         data.message ??
         (data.configured
-          ? 'Supabase cloud sync is configured on the server.'
-          : 'Add SUPABASE_URL and SUPABASE_API_KEY to server .env to enable cloud sync.'),
+          ? 'Cloud sync is configured on the server.'
+          : 'Cloud sync is not configured on the server.'),
     };
   } catch {
     return {
       configured: false,
-      message: 'Supabase sync is unavailable while offline.',
+      reason: 'offline',
+      message: 'Cloud sync is unavailable while offline.',
     };
   }
 }
@@ -269,42 +232,67 @@ export async function syncWithSupabaseServer(
       const payload = await exportDatabasePayload();
       const response = await fetch('/api/supabase/push', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildSyncApiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ payload }),
       });
-      const data = (await response.json()) as {
+      const data = await safeParseJson<{
         ok?: boolean;
         code?: string;
         message?: string;
         syncedAt?: string;
-      };
+      }>(response);
+
+      if (response.status === 401 || data?.code === 'UNAUTHORIZED') {
+        return {
+          ok: false,
+          code: 'UNAUTHORIZED',
+          message: data?.message ?? 'Sync passphrase required.',
+        };
+      }
+
+      if (!data) {
+        return {
+          ok: false,
+          code: 'ERROR',
+          message: `Cloud sync push failed (${response.status}).`,
+        };
+      }
+
       return {
         ok: Boolean(data.ok),
         code: data.code,
         message:
           data.message ??
-          (data.ok ? 'Synced workout data to Supabase.' : 'Failed to push to Supabase.'),
+          (data.ok ? 'Synced workout data to cloud.' : 'Failed to push to cloud.'),
         syncedAt: data.syncedAt,
       };
     }
 
     const response = await fetch('/api/supabase/pull', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildSyncApiHeaders({ 'Content-Type': 'application/json' }),
     });
-    const data = (await response.json()) as {
+    const data = await safeParseJson<{
       ok?: boolean;
       code?: string;
       message?: string;
       syncedAt?: string;
       payload?: unknown;
-    };
+    }>(response);
 
-    if (!data.ok || !data.payload) {
+    if (response.status === 401 || data?.code === 'UNAUTHORIZED') {
       return {
         ok: false,
-        code: data.code,
-        message: data.message ?? 'Failed to pull workout data from Supabase.',
+        code: 'UNAUTHORIZED',
+        message: data?.message ?? 'Sync passphrase required.',
+      };
+    }
+
+    if (!data || !data.ok || !data.payload) {
+      return {
+        ok: false,
+        code: data?.code ?? 'ERROR',
+        message: data?.message ?? 'Failed to pull workout data from cloud.',
       };
     }
 
@@ -314,7 +302,7 @@ export async function syncWithSupabaseServer(
 
     return {
       ok: true,
-      message: data.message ?? 'Restored workout data from Supabase.',
+      message: data.message ?? 'Restored workout data from cloud.',
       syncedAt: data.syncedAt,
       imported: true,
     };
@@ -325,7 +313,7 @@ export async function syncWithSupabaseServer(
       message:
         err instanceof Error
           ? err.message
-          : 'Network error while communicating with Supabase sync endpoint.',
+          : 'Network error while communicating with cloud sync endpoint.',
     };
   }
 }

@@ -196,4 +196,28 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
       expect(screen.getAllByRole('button', { name: /Copy as Text Log/i }).length).toBeGreaterThan(0);
     });
   });
+
+  it('requires two-step confirmation before discarding an active workout', async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Start Upper Session/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText(/Start Upper Session/i));
+    await waitFor(() => {
+      expect(screen.getByText('Incline DB Chest Press')).toBeInTheDocument();
+    });
+
+    // First click arms confirmation without deleting
+    fireEvent.click(screen.getByRole('button', { name: /^Discard$/i }));
+    expect(screen.getByRole('button', { name: /Confirm Discard\?/i })).toBeInTheDocument();
+    expect(screen.getByText('Incline DB Chest Press')).toBeInTheDocument();
+
+    // Second click discards session
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Discard\?/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Start Upper Session/i)).toBeInTheDocument();
+    });
+  });
 });

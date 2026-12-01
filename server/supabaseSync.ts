@@ -1,3 +1,5 @@
+import { isValidBackupPayload } from '../src/domain/backupValidation';
+
 export interface SupabaseEnvConfig {
   url: string;
   apiKey: string;
@@ -6,16 +8,26 @@ export interface SupabaseEnvConfig {
 
 export interface SupabaseSyncResult {
   ok: boolean;
-  code?: 'EMPTY' | 'NOT_CONFIGURED' | 'RLS_BLOCKED' | 'TABLE_MISSING' | 'ERROR';
+  code?:
+    | 'EMPTY'
+    | 'NOT_CONFIGURED'
+    | 'RLS_BLOCKED'
+    | 'TABLE_MISSING'
+    | 'INVALID_PAYLOAD'
+    | 'UPSTREAM_ERROR'
+    | 'ERROR';
   message: string;
   syncedAt?: string;
   payload?: unknown;
 }
 
+const VALID_SNAPSHOT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const UPSTREAM_TIMEOUT_MS = 10_000;
+
 export function resolveSupabaseConfig(
   env: Record<string, string | undefined>
 ): SupabaseEnvConfig | null {
-  const url = (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
+  const rawUrl = (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   const apiKey = (
     env.SUPABASE_SECRET_KEY ??
     env.SUPABASE_SERVICE_ROLE_KEY ??
@@ -24,14 +36,30 @@ export function resolveSupabaseConfig(
   ).trim();
   const snapshotId = (env.SUPABASE_SNAPSHOT_ID ?? 'default').trim() || 'default';
 
-  if (!url || !apiKey) {
+  if (!rawUrl || !apiKey || !VALID_SNAPSHOT_ID_RE.test(snapshotId)) {
     return null;
   }
 
-  return { url, apiKey, snapshotId };
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  const isLocalHost =
+    parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1';
+  if (parsedUrl.protocol !== 'https:' && !isLocalHost) {
+    return null;
+  }
+
+  return { url: parsedUrl.origin, apiKey, snapshotId };
 }
 
-function buildSupabaseHeaders(apiKey: string, extra?: Record<string, string>): Record<string, string> {
+function buildSupabaseHeaders(
+  apiKey: string,
+  extra?: Record<string, string>
+): Record<string, string> {
   const headers: Record<string, string> = {
     apikey: apiKey,
     'Content-Type': 'application/json',
@@ -39,7 +67,7 @@ function buildSupabaseHeaders(apiKey: string, extra?: Record<string, string>): R
   };
 
   // Legacy JWT keys (anon / service_role) use Authorization: Bearer;
-  // new opaque sb_publishable_ / sb_secret_ keys authenticate via apikey header.
+  // opaque sb_publishable_ / sb_secret_ keys authenticate via apikey header.
   if (apiKey.split('.').length === 3) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
@@ -55,13 +83,12 @@ export function getSupabaseStatusFromEnv(env: Record<string, string | undefined>
   if (!config) {
     return {
       configured: false,
-      message:
-        'Add SUPABASE_URL and SUPABASE_API_KEY (or SUPABASE_SECRET_KEY) to your server .env or Vercel Environment Variables to enable cloud sync.',
+      message: 'Cloud sync is not configured on the server.',
     };
   }
   return {
     configured: true,
-    message: 'Supabase cloud sync is configured on the server.',
+    message: 'Cloud sync is configured on the server.',
   };
 }
 
@@ -74,13 +101,16 @@ export async function pushSnapshotToSupabase(
     return {
       ok: false,
       code: 'NOT_CONFIGURED',
-      message:
-        'Server Supabase credentials (SUPABASE_URL, SUPABASE_API_KEY) are not configured.',
+      message: 'Cloud sync is not configured on the server.',
     };
   }
 
-  if (!payload || typeof payload !== 'object') {
-    return { ok: false, code: 'ERROR', message: 'Missing backup payload.' };
+  if (!isValidBackupPayload(payload)) {
+    return {
+      ok: false,
+      code: 'INVALID_PAYLOAD',
+      message: 'Backup payload failed schema validation.',
+    };
   }
 
   const now = new Date().toISOString();
@@ -97,43 +127,47 @@ export async function pushSnapshotToSupabase(
         payload,
         updated_at: now,
       }),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
+      console.error('[supabaseSync] push failed', {
+        status: res.status,
+        detail: errText.slice(0, 300),
+      });
       if (res.status === 401 || res.status === 403 || errText.includes('row-level security')) {
         return {
           ok: false,
           code: 'RLS_BLOCKED',
-          message:
-            'Supabase blocked the write (RLS policy). Either use your sb_secret key in .env or add an RLS policy for workout_snapshots.',
+          message: 'Cloud sync write was rejected by storage policy.',
         };
       }
       if (res.status === 404 || errText.includes('PGRST205') || errText.includes('does not exist')) {
         return {
           ok: false,
           code: 'TABLE_MISSING',
-          message:
-            'Table public.workout_snapshots was not found. Run the SQL table setup in your Supabase SQL Editor first.',
+          message: 'Cloud sync storage table is not initialized.',
         };
       }
       return {
         ok: false,
-        code: 'ERROR',
-        message: `Supabase push failed (${res.status}): ${errText || res.statusText}`,
+        code: 'UPSTREAM_ERROR',
+        message: 'Cloud sync push failed. Please try again.',
       };
     }
 
     return {
       ok: true,
-      message: 'Synced workout data to Supabase.',
+      message: 'Synced workout data to cloud.',
       syncedAt: now,
     };
   } catch (err) {
+    console.error('[supabaseSync] push network error', err);
     return {
       ok: false,
-      code: 'ERROR',
-      message: err instanceof Error ? err.message : 'Network error reaching Supabase.',
+      code: 'UPSTREAM_ERROR',
+      message: 'Unable to reach cloud sync service.',
     };
   }
 }
@@ -146,8 +180,7 @@ export async function pullSnapshotFromSupabase(
     return {
       ok: false,
       code: 'NOT_CONFIGURED',
-      message:
-        'Server Supabase credentials (SUPABASE_URL, SUPABASE_API_KEY) are not configured.',
+      message: 'Cloud sync is not configured on the server.',
     };
   }
 
@@ -159,14 +192,19 @@ export async function pullSnapshotFromSupabase(
     const res = await fetch(endpoint, {
       method: 'GET',
       headers: buildSupabaseHeaders(config.apiKey),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
+      console.error('[supabaseSync] pull failed', {
+        status: res.status,
+        detail: errText.slice(0, 300),
+      });
       return {
         ok: false,
-        code: res.status === 404 || errText.includes('PGRST205') ? 'TABLE_MISSING' : 'ERROR',
-        message: `Supabase pull failed (${res.status}): ${errText || res.statusText}`,
+        code: res.status === 404 || errText.includes('PGRST205') ? 'TABLE_MISSING' : 'UPSTREAM_ERROR',
+        message: 'Cloud sync pull failed. Please try again.',
       };
     }
 
@@ -175,21 +213,36 @@ export async function pullSnapshotFromSupabase(
       return {
         ok: false,
         code: 'EMPTY',
-        message: 'No backup snapshot found in Supabase yet. Push from a device first.',
+        message: 'No cloud backup snapshot found yet.',
       };
     }
 
+    if (!isValidBackupPayload(rows[0].payload)) {
+      console.error('[supabaseSync] stored remote snapshot failed schema validation');
+      return {
+        ok: false,
+        code: 'INVALID_PAYLOAD',
+        message: 'Stored cloud snapshot is malformed and was rejected.',
+      };
+    }
+
+    const parsedUpdatedAt = rows[0].updated_at ? Date.parse(rows[0].updated_at) : NaN;
+    const normalizedSyncedAt = Number.isFinite(parsedUpdatedAt)
+      ? new Date(parsedUpdatedAt).toISOString()
+      : new Date().toISOString();
+
     return {
       ok: true,
-      message: 'Pulled latest workout data from Supabase.',
+      message: 'Pulled latest workout data from cloud.',
       payload: rows[0].payload,
-      syncedAt: rows[0].updated_at ?? new Date().toISOString(),
+      syncedAt: normalizedSyncedAt,
     };
   } catch (err) {
+    console.error('[supabaseSync] pull network error', err);
     return {
       ok: false,
-      code: 'ERROR',
-      message: err instanceof Error ? err.message : 'Network error reaching Supabase.',
+      code: 'UPSTREAM_ERROR',
+      message: 'Unable to reach cloud sync service.',
     };
   }
 }

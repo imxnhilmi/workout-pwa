@@ -62,6 +62,10 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
   const targetEndTimeRef = useRef<number | null>(null);
   const lastReportedRemainingRef = useRef<number | null>(null);
   const prevRemainingRef = useRef<number | null>(null);
+  const onUpdateRemainingRef = useRef(onUpdateRemaining);
+  onUpdateRemainingRef.current = onUpdateRemaining;
+
+  const isRunning = remainingSeconds !== null && remainingSeconds > 0;
 
   useEffect(() => {
     if (
@@ -75,7 +79,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
   }, [remainingSeconds]);
 
   useEffect(() => {
-    if (remainingSeconds === null || remainingSeconds <= 0) {
+    if (!isRunning || remainingSeconds === null) {
       targetEndTimeRef.current = null;
       lastReportedRemainingRef.current = remainingSeconds;
       return;
@@ -88,20 +92,26 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
       targetEndTimeRef.current = Date.now() + remainingSeconds * 1000;
       lastReportedRemainingRef.current = remainingSeconds;
     }
+  }, [isRunning, remainingSeconds]);
+
+  useEffect(() => {
+    if (!isRunning) {
+      return;
+    }
 
     const syncFromWallClock = () => {
       if (targetEndTimeRef.current === null) {
         return;
       }
       const diffMs = targetEndTimeRef.current - Date.now();
-      const nextRemaining = Math.max(0, Math.round(diffMs / 1000));
+      const nextRemaining = Math.max(0, Math.ceil(diffMs / 1000));
       if (nextRemaining !== lastReportedRemainingRef.current) {
         lastReportedRemainingRef.current = nextRemaining;
-        onUpdateRemaining(nextRemaining);
+        onUpdateRemainingRef.current(nextRemaining);
       }
     };
 
-    const id = window.setInterval(syncFromWallClock, 1000);
+    const id = window.setInterval(syncFromWallClock, 500);
     const handleVisibilityChange = () => {
       if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
         syncFromWallClock();
@@ -118,7 +128,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
     };
-  }, [remainingSeconds, onUpdateRemaining]);
+  }, [isRunning]);
 
   if (remainingSeconds === null) {
     return null;
@@ -127,7 +137,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
   const handleAdjustSeconds = (deltaSeconds: number) => {
     const baseRemaining =
       targetEndTimeRef.current !== null
-        ? Math.max(0, Math.round((targetEndTimeRef.current - Date.now()) / 1000))
+        ? Math.max(0, Math.ceil((targetEndTimeRef.current - Date.now()) / 1000))
         : remainingSeconds;
     const next = Math.max(0, baseRemaining + deltaSeconds);
     targetEndTimeRef.current = next > 0 ? Date.now() + next * 1000 : null;
@@ -160,7 +170,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
       role="region"
       aria-label="Rest Timer"
     >
-      {/* Top 2px Progress Hairline */}
+      {/* Top Progress Hairline */}
       <div className="h-[3px] w-full bg-white/[0.08]">
         <div
           className="h-full bg-[#22c55e] transition-all duration-300"

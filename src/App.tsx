@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BarChart3, Dumbbell, FileText } from 'lucide-react';
+import { BarChart3, Dumbbell, FileText, Lock, X } from 'lucide-react';
 import { ActiveWorkoutView } from './components/ActiveWorkoutView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { HistoryExportView } from './components/HistoryExportView';
@@ -10,6 +10,7 @@ import {
   runAutoSyncCycle,
   type AutoSyncStatus,
 } from './services/autoSync';
+import { setSyncAuthToken } from './services/backupService';
 import type { Exercise, WorkoutSession, WorkoutTemplate } from './types/workout';
 
 type NavTab = 'workout' | 'progress' | 'history';
@@ -26,10 +27,13 @@ export default function App() {
   const [templates, setTemplates] = useState<WorkoutTemplate[]>([]);
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
   const [isReady, setIsReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<AutoSyncStatus>({
     state: 'idle',
     lastSyncedAt: null,
   });
+  const [showUnlockPrompt, setShowUnlockPrompt] = useState(false);
+  const [passphraseInput, setPassphraseInput] = useState('');
   const syncTimerRef = useRef<number | null>(null);
 
   const refreshData = useCallback(async () => {
@@ -43,9 +47,15 @@ export default function App() {
       setExercises(exList);
       setTemplates(tmplList);
       setSessions(sessList);
+      setLoadError(null);
       setIsReady(true);
-    } catch {
-      // Ignore if database is closed during test teardown
+    } catch (err) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to open local workout database. Check browser storage permissions.'
+      );
+      setIsReady(true);
     }
   }, []);
 
@@ -54,10 +64,19 @@ export default function App() {
     try {
       const next = await runAutoSyncCycle(refreshData);
       setSyncStatus(next);
+      if (next.state === 'synced') {
+        setShowUnlockPrompt(false);
+      }
     } catch {
       setSyncStatus((prev) => ({ ...prev, state: 'offline' }));
     }
   }, [refreshData]);
+
+  const handleDraftSessionNotesChange = useCallback((sessionId: string, nextNotes: string) => {
+    setSessions((prev) =>
+      prev.map((s) => (s.id === sessionId ? { ...s, sessionNotes: nextNotes } : s))
+    );
+  }, []);
 
   const handleDataMutated = useCallback(
     async (immediate = false) => {
@@ -90,6 +109,15 @@ export default function App() {
     },
     [refreshData]
   );
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = passphraseInput.trim();
+    if (!trimmed) return;
+    setSyncAuthToken(trimmed);
+    setPassphraseInput('');
+    await triggerSyncCycle();
+  };
 
   useEffect(() => {
     if (
@@ -182,6 +210,15 @@ export default function App() {
                 <span className="h-2 w-2 rounded-full bg-[#22c55e]" />
                 <span>{activeSession.title}</span>
               </button>
+            ) : syncStatus.state === 'auth-required' ? (
+              <button
+                type="button"
+                onClick={() => setShowUnlockPrompt((prev) => !prev)}
+                className="app-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/12 px-3 py-1.5 text-[13px] font-medium text-[#fbbf24]"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Unlock Sync</span>
+              </button>
             ) : syncLabel ? (
               <span
                 className="flex items-center gap-1.5 text-[13px] font-medium text-[#7d8594]"
@@ -195,11 +232,61 @@ export default function App() {
         </div>
       </header>
 
+      {/* Inline Sync Passphrase Unlock Banner */}
+      {showUnlockPrompt && syncStatus.state === 'auth-required' && (
+        <div className="border-b border-[#f59e0b]/25 bg-[#131518]">
+          <form
+            onSubmit={handleUnlockSubmit}
+            className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-4 py-3 sm:px-6"
+          >
+            <input
+              type="password"
+              value={passphraseInput}
+              onChange={(e) => setPassphraseInput(e.target.value)}
+              placeholder="Enter cloud sync passphrase..."
+              aria-label="Cloud sync passphrase"
+              className="min-h-[40px] flex-1 rounded-[10px] border border-white/[0.12] bg-[#0e1013] px-3 py-1.5 text-sm text-[#f4f5f7] placeholder-[#7d8594] focus:border-[#22c55e] focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="app-btn min-h-[40px] rounded-[10px] bg-[#22c55e] px-4 py-1.5 text-sm font-semibold text-[#090a0c]"
+            >
+              Unlock
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowUnlockPrompt(false)}
+              aria-label="Close sync unlock prompt"
+              className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#a1a7b3] hover:text-[#f4f5f7]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Main Content Container */}
       <main id="main-content" className="mx-auto max-w-3xl px-4 pt-6 sm:px-6">
         {!isReady ? (
           <div className="py-16 text-center text-sm text-[#a1a7b3]">
             Loading workout database...
+          </div>
+        ) : loadError ? (
+          <div
+            role="alert"
+            className="rounded-[14px] border border-[#f43f5e]/35 bg-[#131518] p-6 text-center"
+          >
+            <h1 className="text-base font-semibold text-[#f4f5f7]">
+              Unable to load local database
+            </h1>
+            <p className="mt-1.5 text-sm text-[#a1a7b3]">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => void refreshData()}
+              className="app-btn mt-4 inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[#22c55e] px-4 py-2 text-sm font-semibold text-[#090a0c]"
+            >
+              Retry
+            </button>
           </div>
         ) : (
           <div key={activeTab} className="animate-app-enter">
@@ -209,10 +296,13 @@ export default function App() {
                 exercises={exercises}
                 templates={templates}
                 sessions={sessions}
+                onDraftSessionNotesChange={handleDraftSessionNotesChange}
                 onSessionUpdated={handleDataMutated}
               />
             )}
-            {activeTab === 'progress' && <AnalyticsView exercises={exercises} />}
+            {activeTab === 'progress' && (
+              <AnalyticsView exercises={exercises} sessions={sessions} />
+            )}
             {activeTab === 'history' && (
               <HistoryExportView
                 sessions={sessions}

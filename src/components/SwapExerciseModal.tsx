@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Plus,
@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ExerciseHistoryAndPB } from '../db/database';
+import { MAX_EXERCISE_NAME_LENGTH } from '../domain/backupValidation';
 import type { Exercise } from '../types/workout';
 
 interface SwapExerciseModalProps {
@@ -19,7 +20,10 @@ interface SwapExerciseModalProps {
   exercises: Exercise[];
   statsMap?: Record<string, ExerciseHistoryAndPB>;
   onClose: () => void;
-  onSelectExercise: (targetQueryOrExerciseId: string, overrideUnilateral?: boolean) => Promise<void> | void;
+  onSelectExercise: (
+    targetQueryOrExerciseId: string,
+    overrideUnilateral?: boolean
+  ) => Promise<void> | void;
 }
 
 export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
@@ -35,6 +39,8 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [unilateralChoice, setUnilateralChoice] = useState<boolean | undefined>(undefined);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const currentExercise = useMemo(
     () => exercises.find((e) => e.id === currentExerciseId),
@@ -45,7 +51,10 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     if (!currentExercise) {
       return exercises.slice(0, 5);
     }
-    const directSwaps = currentExercise.suggestedSwapIds
+    const swapIds = Array.isArray(currentExercise.suggestedSwapIds)
+      ? currentExercise.suggestedSwapIds
+      : [];
+    const directSwaps = swapIds
       .map((id) => exercises.find((e) => e.id === id))
       .filter((e): e is Exercise => Boolean(e));
 
@@ -78,25 +87,50 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     );
   }, [exercises, trimmedQuery]);
 
+  const handleDismiss = () => {
+    if (isSubmitting) return;
+    setQuery('');
+    setUnilateralChoice(undefined);
+    setErrorMessage(null);
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSubmitting) {
+        setQuery('');
+        setUnilateralChoice(undefined);
+        setErrorMessage(null);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
+
   if (!isOpen) {
     return null;
   }
 
   const effectiveUnilateralPreview = unilateralChoice ?? initialUnilateral;
 
-  const handleDismiss = () => {
-    setQuery('');
-    setUnilateralChoice(undefined);
-    onClose();
-  };
-
   const handleChoose = async (target: string, defaultUnilateral?: boolean) => {
-    const finalUnilateral =
-      unilateralChoice !== undefined ? unilateralChoice : defaultUnilateral;
-    await onSelectExercise(target, finalUnilateral);
-    setQuery('');
-    setUnilateralChoice(undefined);
-    onClose();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const finalUnilateral =
+        unilateralChoice !== undefined ? unilateralChoice : defaultUnilateral;
+      await onSelectExercise(target, finalUnilateral);
+      setQuery('');
+      setUnilateralChoice(undefined);
+      onClose();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to select exercise.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -105,6 +139,11 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'swap' ? 'Swap Exercise' : 'Add Exercise'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          handleDismiss();
+        }
+      }}
     >
       <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-[18px] border border-white/[0.12] bg-[#131518] text-[#f4f5f7] sm:rounded-[14px]">
         {/* Header */}
@@ -131,8 +170,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={handleDismiss}
-            className="app-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#a1a7b3] hover:text-[#f4f5f7]"
+            className="app-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#a1a7b3] hover:text-[#f4f5f7] disabled:opacity-60"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />
@@ -140,11 +180,21 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-[10px] border border-[#f43f5e]/40 bg-[#f43f5e]/10 px-3.5 py-2.5 text-sm text-[#fda4af]"
+            >
+              {errorMessage}
+            </div>
+          )}
+
           {/* Search / Custom Exercise Input */}
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7d8594]" />
             <input
               type="text"
+              maxLength={MAX_EXERCISE_NAME_LENGTH}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Type or search exercise to swap..."
@@ -189,8 +239,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
           {trimmedQuery.length > 0 && (
             <button
               type="button"
-              onClick={() => handleChoose(trimmedQuery, effectiveUnilateralPreview)}
-              className="app-btn flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[10px] border border-[#22c55e]/45 bg-[#22c55e]/12 px-4 py-3 text-left text-sm font-semibold text-[#4ade80] hover:bg-[#22c55e]/20"
+              disabled={isSubmitting}
+              onClick={() => void handleChoose(trimmedQuery, effectiveUnilateralPreview)}
+              className="app-btn flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[10px] border border-[#22c55e]/45 bg-[#22c55e]/12 px-4 py-3 text-left text-sm font-semibold text-[#4ade80] hover:bg-[#22c55e]/20 disabled:opacity-60"
             >
               <span className="flex items-center gap-2">
                 <Plus className="h-4 w-4 shrink-0" />
@@ -215,8 +266,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     <button
                       key={sug.id}
                       type="button"
-                      onClick={() => handleChoose(sug.id, sug.isUnilateral)}
-                      className="app-btn flex min-h-[48px] flex-col items-start justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] px-3.5 py-2.5 text-left hover:border-[#22c55e]/50"
+                      disabled={isSubmitting}
+                      onClick={() => void handleChoose(sug.id, sug.isUnilateral)}
+                      className="app-btn flex min-h-[48px] flex-col items-start justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] px-3.5 py-2.5 text-left hover:border-[#22c55e]/50 disabled:opacity-60"
                     >
                       <span className="text-[13px] font-medium text-[#f4f5f7]">{sug.name}</span>
                       {sugStats?.pbSummary && (
@@ -244,8 +296,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   <button
                     key={ex.id}
                     type="button"
-                    onClick={() => handleChoose(ex.id, ex.isUnilateral)}
-                    className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.04]"
+                    disabled={isSubmitting}
+                    onClick={() => void handleChoose(ex.id, ex.isUnilateral)}
+                    className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.04] disabled:opacity-60"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium text-[#f4f5f7]">
@@ -258,7 +311,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                         {ex.loadMode === 'plate_per_side' && (
                           <>
                             <span>•</span>
-                            <span>+{ex.baseSledKg ?? 67} kg sled</span>
+                            <span>+{ex.baseSledKg ?? 0} kg sled</span>
                           </>
                         )}
                         {lastWeight !== undefined && (

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -17,10 +17,13 @@ import {
   setBlockUnilateralMode,
   startSessionFromTemplate,
   swapExerciseInSessionBlock,
+  updateSessionNotes,
   updateSetInBlock,
   type ExerciseHistoryAndPB,
 } from '../db/database';
+import { MAX_NOTES_LENGTH } from '../domain/backupValidation';
 import { formatSessionAsText } from '../domain/textExport';
+import { copyTextSafely } from '../services/clipboard';
 import type {
   Exercise,
   WorkoutExerciseBlock,
@@ -37,6 +40,7 @@ interface ActiveWorkoutViewProps {
   exercises: Exercise[];
   templates: WorkoutTemplate[];
   sessions?: WorkoutSession[];
+  onDraftSessionNotesChange?: (sessionId: string, nextNotes: string) => void;
   onSessionUpdated: (immediate?: boolean) => Promise<void> | void;
 }
 
@@ -54,6 +58,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   exercises,
   templates,
   sessions = [],
+  onDraftSessionNotesChange,
   onSessionUpdated,
 }) => {
   const [swapModalState, setSwapModalState] = useState<{
@@ -72,10 +77,45 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const [recentlyCompleted, setRecentlyCompleted] = useState<WorkoutSession | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statsMap, setStatsMap] = useState<Record<string, ExerciseHistoryAndPB>>({});
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const copiedTimerRef = useRef<number | null>(null);
+  const notesTimerRef = useRef<number | null>(null);
+  const pendingNotesRef = useRef<{ sessionId: string; notes: string } | null>(null);
+  const onSessionUpdatedRef = useRef(onSessionUpdated);
+  onSessionUpdatedRef.current = onSessionUpdated;
 
   useEffect(() => {
     setSessionNotes(activeSession?.sessionNotes ?? '');
+    setConfirmDiscard(false);
   }, [activeSession?.id, activeSession?.sessionNotes]);
+
+  useEffect(() => {
+    if (!confirmDiscard) return;
+    const id = window.setTimeout(() => setConfirmDiscard(false), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmDiscard]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      if (notesTimerRef.current !== null) {
+        window.clearTimeout(notesTimerRef.current);
+      }
+      // Flush any pending unsaved session note on unmount (e.g., tab switch)
+      if (pendingNotesRef.current) {
+        const { sessionId, notes } = pendingNotesRef.current;
+        pendingNotesRef.current = null;
+        void updateSessionNotes(sessionId, notes)
+          .then(() => onSessionUpdatedRef.current())
+          .catch(() => {});
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -91,7 +131,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, [exercises, activeSession?.id]);
+  }, [exercises, sessions, activeSession?.id]);
 
   const exerciseMap = useMemo(
     () => new Map(exercises.map((e) => [e.id, e])),
@@ -101,16 +141,16 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   // Suggest the split performed longest ago so exactly one primary filled CTA leads the launcher
   const suggestedSplitId = useMemo<'upper' | 'lower' | 'arms'>(() => {
     const completed = sessions.filter((s) => s.status === 'completed');
-    const latestBySplit: Record<'upper' | 'lower' | 'arms', string> = {
-      upper: '',
-      lower: '',
-      arms: '',
+    const latestBySplit: Record<'upper' | 'lower' | 'arms', number> = {
+      upper: -Infinity,
+      lower: -Infinity,
+      arms: -Infinity,
     };
     for (const s of completed) {
       if (s.templateId === 'upper' || s.templateId === 'lower' || s.templateId === 'arms') {
-        const dt = s.completedAt ?? s.startedAt;
-        if (dt > latestBySplit[s.templateId]) {
-          latestBySplit[s.templateId] = dt;
+        const ms = Date.parse(s.completedAt ?? s.startedAt ?? '');
+        if (Number.isFinite(ms) && ms > latestBySplit[s.templateId]) {
+          latestBySplit[s.templateId] = ms;
         }
       }
     }
@@ -130,20 +170,45 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     [sessions]
   );
 
-  const handleSessionNotesChange = (nextNotes: string) => {
-    setSessionNotes(nextNotes);
-    if (activeSession) {
-      activeSession.sessionNotes = nextNotes;
-      void db.sessions
-        .update(activeSession.id, { sessionNotes: nextNotes })
-        .catch(() => {});
+  const runSafely = async (action: () => Promise<void>) => {
+    setActionError(null);
+    try {
+      await action();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to save workout changes.');
     }
+  };
+
+  const handleSessionNotesChange = (nextNotes: string) => {
+    const capped = nextNotes.slice(0, MAX_NOTES_LENGTH);
+    setSessionNotes(capped);
+    if (!activeSession) return;
+
+    const sessionId = activeSession.id;
+    onDraftSessionNotesChange?.(sessionId, capped);
+    pendingNotesRef.current = { sessionId, notes: capped };
+
+    if (notesTimerRef.current !== null) {
+      window.clearTimeout(notesTimerRef.current);
+    }
+    notesTimerRef.current = window.setTimeout(() => {
+      notesTimerRef.current = null;
+      pendingNotesRef.current = null;
+      void updateSessionNotes(sessionId, capped)
+        .then(() => onSessionUpdated())
+        .catch(() => {});
+    }, 350);
   };
 
   const handleSessionNotesBlur = async () => {
     if (!activeSession) return;
+    if (notesTimerRef.current !== null) {
+      window.clearTimeout(notesTimerRef.current);
+      notesTimerRef.current = null;
+    }
+    pendingNotesRef.current = null;
     try {
-      await db.sessions.update(activeSession.id, { sessionNotes });
+      await updateSessionNotes(activeSession.id, sessionNotes);
       await onSessionUpdated();
     } catch {
       // Ignore if database is closed
@@ -151,16 +216,26 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   };
 
   const handleStartTemplate = async (templateId: 'upper' | 'lower' | 'arms' | 'custom') => {
-    setRecentlyCompleted(null);
-    setSessionNotes('');
-    await startSessionFromTemplate(templateId);
-    await onSessionUpdated();
+    if (isBusy) return;
+    setIsBusy(true);
+    try {
+      await runSafely(async () => {
+        setRecentlyCompleted(null);
+        setSessionNotes('');
+        await startSessionFromTemplate(templateId);
+        await onSessionUpdated();
+      });
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   const handleToggleUnilateral = async (blockId: string, nextUnilateral: boolean) => {
     if (!activeSession) return;
-    await setBlockUnilateralMode(activeSession.id, blockId, nextUnilateral);
-    await onSessionUpdated();
+    await runSafely(async () => {
+      await setBlockUnilateralMode(activeSession.id, blockId, nextUnilateral);
+      await onSessionUpdated();
+    });
   };
 
   const handleUpdateSet = async (
@@ -170,26 +245,32 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     triggerTimerSeconds?: number
   ) => {
     if (!activeSession) return;
-    const block = activeSession.blocks.find((b) => b.id === blockId);
-    await updateSetInBlock(activeSession.id, blockId, setId, patch);
-    if (triggerTimerSeconds !== undefined) {
-      setTimerTotal(triggerTimerSeconds);
-      setTimerRemaining(triggerTimerSeconds);
-      setTimerExerciseName(block?.exerciseName);
-    }
-    await onSessionUpdated();
+    await runSafely(async () => {
+      const block = activeSession.blocks.find((b) => b.id === blockId);
+      await updateSetInBlock(activeSession.id, blockId, setId, patch);
+      if (triggerTimerSeconds !== undefined) {
+        setTimerTotal(triggerTimerSeconds);
+        setTimerRemaining(triggerTimerSeconds);
+        setTimerExerciseName(block?.exerciseName);
+      }
+      await onSessionUpdated();
+    });
   };
 
   const handleAddSet = async (blockId: string) => {
     if (!activeSession) return;
-    await addSetToBlock(activeSession.id, blockId);
-    await onSessionUpdated();
+    await runSafely(async () => {
+      await addSetToBlock(activeSession.id, blockId);
+      await onSessionUpdated();
+    });
   };
 
   const handleRemoveSet = async (blockId: string, setId: string) => {
     if (!activeSession) return;
-    await removeSetFromBlock(activeSession.id, blockId, setId);
-    await onSessionUpdated();
+    await runSafely(async () => {
+      await removeSetFromBlock(activeSession.id, blockId, setId);
+      await onSessionUpdated();
+    });
   };
 
   const handleSelectSwapOrAdd = async (
@@ -215,30 +296,68 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   };
 
   const handleCompleteWorkout = async () => {
-    if (!activeSession) return;
-    const completed = await completeWorkoutSession(
-      activeSession.id,
-      sessionNotes.trim() || undefined
-    );
-    setTimerRemaining(null);
-    setRecentlyCompleted(completed);
-    await onSessionUpdated(true);
+    if (!activeSession || isBusy) return;
+    setIsBusy(true);
+    if (notesTimerRef.current !== null) {
+      window.clearTimeout(notesTimerRef.current);
+      notesTimerRef.current = null;
+    }
+    pendingNotesRef.current = null;
+    try {
+      await runSafely(async () => {
+        const completed = await completeWorkoutSession(
+          activeSession.id,
+          sessionNotes.trim() || undefined
+        );
+        setTimerRemaining(null);
+        setRecentlyCompleted(completed);
+        await onSessionUpdated(true);
+      });
+    } finally {
+      setIsBusy(false);
+    }
   };
 
-  const handleDiscardWorkout = async () => {
-    if (!activeSession) return;
-    await db.sessions.delete(activeSession.id);
-    setTimerRemaining(null);
-    await onSessionUpdated(true);
+  const handleDiscardClick = async () => {
+    if (!activeSession || isBusy) return;
+    if (!confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setConfirmDiscard(false);
+    setIsBusy(true);
+    if (notesTimerRef.current !== null) {
+      window.clearTimeout(notesTimerRef.current);
+      notesTimerRef.current = null;
+    }
+    pendingNotesRef.current = null;
+    try {
+      await runSafely(async () => {
+        await db.sessions.delete(activeSession.id);
+        setTimerRemaining(null);
+        await onSessionUpdated(true);
+      });
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   const handleCopyText = async (session: WorkoutSession) => {
     const text = formatSessionAsText(session);
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
+    const copied = await copyTextSafely(text);
+    if (!copied) {
+      setActionError('Unable to copy to clipboard in this browser.');
+      return;
     }
+    setActionError(null);
     setCopiedId(session.id);
-    setTimeout(() => setCopiedId(null), 2000);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopiedId(null);
+    }, 2000);
   };
 
   // Template Launcher when no active workout
@@ -279,6 +398,15 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
     return (
       <div className="space-y-6 pb-28">
+        {actionError && (
+          <div
+            role="alert"
+            className="rounded-[10px] border border-[#f43f5e]/40 bg-[#f43f5e]/10 px-4 py-3 text-sm text-[#fda4af]"
+          >
+            {actionError}
+          </div>
+        )}
+
         {/* Completed Workout Summary Banner */}
         {recentlyCompleted && (
           <section
@@ -294,7 +422,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => handleCopyText(recentlyCompleted)}
+                onClick={() => void handleCopyText(recentlyCompleted)}
                 className="app-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-[#22c55e] px-4 py-2 text-sm font-semibold text-[#090a0c] hover:bg-[#34d371]"
               >
                 {copiedId === recentlyCompleted.id ? (
@@ -316,7 +444,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           </section>
         )}
 
-        {/* Open Editorial Header (no redundant wrapper card) */}
+        {/* Open Editorial Header */}
         <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] text-[#f4f5f7]">
@@ -366,8 +494,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => handleStartTemplate(card.id)}
-                    className={`app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] px-4 py-2.5 text-sm font-semibold sm:w-auto ${
+                    disabled={isBusy}
+                    onClick={() => void handleStartTemplate(card.id)}
+                    className={`app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] px-4 py-2.5 text-sm font-semibold disabled:opacity-60 sm:w-auto ${
                       isPrimarySuggested
                         ? 'bg-[#22c55e] text-[#090a0c] hover:bg-[#34d371]'
                         : 'border border-white/[0.12] bg-[#1b1e23] text-[#f4f5f7] hover:border-white/[0.24] hover:bg-[#22262c]'
@@ -378,7 +507,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   </button>
                 </div>
 
-                {/* Clean Hairlined Movement Roster (replaces pill cloud) */}
+                {/* Clean Hairlined Movement Roster */}
                 <div className="border-t border-white/[0.06] bg-[#0e1013]/60 px-5 py-3">
                   <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
                     {card.exerciseIds.map((exId, idx) => {
@@ -424,8 +553,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => handleStartTemplate('custom')}
-              className="app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-4 py-2.5 text-sm font-semibold text-[#f4f5f7] hover:border-white/[0.24] hover:bg-[#22262c] sm:w-auto"
+              disabled={isBusy}
+              onClick={() => void handleStartTemplate('custom')}
+              className="app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-4 py-2.5 text-sm font-semibold text-[#f4f5f7] hover:border-white/[0.24] hover:bg-[#22262c] disabled:opacity-60 sm:w-auto"
             >
               <Plus className="h-4 w-4 text-[#22c55e]" />
               <span>Start Custom / Blank Session</span>
@@ -446,6 +576,15 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
   return (
     <div className="space-y-5 pb-40">
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-[10px] border border-[#f43f5e]/40 bg-[#f43f5e]/10 px-4 py-3 text-sm text-[#fda4af]"
+        >
+          {actionError}
+        </div>
+      )}
+
       {/* Active Session Top Summary */}
       <section className="overflow-hidden rounded-[14px] border border-white/[0.12] bg-[#131518]">
         <div className="h-[3px] w-full bg-white/[0.06]">
@@ -468,25 +607,31 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                 {completedSets}/{totalSets}
               </span>
               <span className="mx-2 text-white/20">•</span>
-              <span className="font-mono">{activeSession.startedAt.slice(0, 10)}</span>
+              <span className="font-mono">{(activeSession.startedAt ?? '').slice(0, 10)}</span>
             </p>
           </div>
 
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={handleDiscardWorkout}
-              className="app-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-3.5 py-2 text-sm font-medium text-[#a1a7b3] hover:border-[#f43f5e]/40 hover:text-[#fda4af]"
-              title="Discard active session"
+              disabled={isBusy}
+              onClick={() => void handleDiscardClick()}
+              className={`app-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[10px] border px-3.5 py-2 text-sm font-medium disabled:opacity-60 ${
+                confirmDiscard
+                  ? 'border-[#f43f5e] bg-[#f43f5e]/20 text-[#fda4af]'
+                  : 'border-white/[0.12] bg-[#1b1e23] text-[#a1a7b3] hover:border-[#f43f5e]/40 hover:text-[#fda4af]'
+              }`}
+              title={confirmDiscard ? 'Tap again to permanently discard session' : 'Discard active session'}
             >
               <Trash2 className="h-4 w-4" />
-              <span>Discard</span>
+              <span>{confirmDiscard ? 'Confirm Discard?' : 'Discard'}</span>
             </button>
 
             <button
               type="button"
-              onClick={handleCompleteWorkout}
-              className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#22c55e] px-4 py-2 text-sm font-semibold text-[#090a0c] hover:bg-[#34d371] sm:flex-none"
+              disabled={isBusy}
+              onClick={() => void handleCompleteWorkout()}
+              className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#22c55e] px-4 py-2 text-sm font-semibold text-[#090a0c] hover:bg-[#34d371] disabled:opacity-60 sm:flex-none"
             >
               <CheckCircle2 className="h-4 w-4" />
               <span>Complete Workout</span>
@@ -504,6 +649,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               key={block.id}
               block={block}
               defaultIncrementKg={ex?.defaultIncrementKg ?? 2.5}
+              historyInfo={statsMap[block.exerciseId]}
               onOpenSwap={(targetBlock) =>
                 setSwapModalState({ isOpen: true, mode: 'swap', block: targetBlock })
               }
@@ -537,9 +683,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           <textarea
             id="session-notes-input"
             rows={2}
+            maxLength={MAX_NOTES_LENGTH}
             value={sessionNotes}
             onChange={(e) => handleSessionNotesChange(e.target.value)}
-            onBlur={handleSessionNotesBlur}
+            onBlur={() => void handleSessionNotesBlur()}
             placeholder="Notes on machine availability, cues, or energy levels..."
             className="w-full rounded-[10px] border border-white/[0.1] bg-[#0e1013] p-3 text-base text-[#f4f5f7] placeholder-[#7d8594] focus:border-[#22c55e] focus:outline-none sm:text-sm"
           />

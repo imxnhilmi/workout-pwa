@@ -163,4 +163,96 @@ describe('Dexie WorkoutDatabase, Seeding, and Type-to-Swap', () => {
     expect(completed.completedAt).toBeDefined();
     expect(completed.sessionNotes).toBe('Great lower session');
   });
+
+  it('prevents duplicate active sessions, guards last-set deletion, sanitizes non-finite weights, and runs concurrent set updates transactionally', async () => {
+    const first = await startSessionFromTemplate('upper');
+    const second = await startSessionFromTemplate('lower');
+    expect(second.id).toBe(first.id);
+    expect(await db.sessions.where('status').equals('active').count()).toBe(1);
+
+    const blockId = first.blocks[0].id;
+    const set1 = first.blocks[0].sets[0];
+    const set2 = first.blocks[0].sets[1];
+
+    // Concurrent updates on two different sets in the same block must both persist
+    await Promise.all([
+      updateSetInBlock(first.id, blockId, set1.id, { weightKg: 30 }),
+      updateSetInBlock(first.id, blockId, set2.id, { reps: 10, completed: true }),
+    ]);
+
+    const afterConcurrent = await db.sessions.get(first.id);
+    expect(afterConcurrent?.blocks[0].sets[0].weightKg).toBe(30);
+    expect(afterConcurrent?.blocks[0].sets[1].reps).toBe(10);
+    expect(afterConcurrent?.blocks[0].sets[1].completed).toBe(true);
+
+    // Non-finite and out-of-bounds values are sanitized
+    const afterInvalid = await updateSetInBlock(first.id, blockId, set1.id, {
+      weightKg: Infinity,
+      reps: 5000,
+    });
+    expect(afterInvalid.blocks[0].sets[0].weightKg).toBe(30); // preserved fallback
+    expect(afterInvalid.blocks[0].sets[0].reps).toBe(1000); // clamped to MAX_REPS
+
+    // Cannot remove the last remaining set
+    await removeSetFromBlock(first.id, blockId, set2.id);
+    const afterLastRemoveAttempt = await removeSetFromBlock(first.id, blockId, set1.id);
+    expect(afterLastRemoveAttempt.blocks[0].sets).toHaveLength(1);
+  });
+
+  it('does not let 0-rep assisted_bw sets beat real sets in 1RM and preserves PB summary for names containing colons', async () => {
+    const colonExId = 'row-single-arm-test';
+    await db.exercises.put({
+      id: colonExId,
+      name: 'Cable Row: Single Arm',
+      category: 'upper',
+      loadMode: 'standard',
+      isUnilateral: false,
+      defaultWorkingSets: 2,
+      targetRepMax: 8,
+      defaultIncrementKg: 2.5,
+      suggestedSwapIds: [],
+      createdAt: '2026-11-01T00:00:00.000Z',
+    });
+
+    await db.sessions.put({
+      id: 'session-edge-test',
+      templateId: 'upper',
+      title: 'Upper Session',
+      startedAt: '2026-11-20T09:00:00.000Z',
+      completedAt: '2026-11-20T10:00:00.000Z',
+      status: 'completed',
+      blocks: [
+        {
+          id: 'blk-colon',
+          exerciseId: colonExId,
+          exerciseName: 'Cable Row: Single Arm',
+          loadMode: 'standard',
+          isUnilateral: false,
+          targetRepMax: 8,
+          restSeconds: 120,
+          sets: [{ id: 's-c1', setNumber: 1, tag: 'fail', weightKg: 42, reps: 8, completed: true }],
+        },
+        {
+          id: 'blk-assisted',
+          exerciseId: 'assisted-pull-up-machine',
+          exerciseName: 'Assisted Pull-Up Machine',
+          loadMode: 'assisted_bw',
+          isUnilateral: false,
+          targetRepMax: 8,
+          restSeconds: 120,
+          sets: [
+            { id: 's-a1', setNumber: 1, tag: 'fail', weightKg: 20, reps: 6, completed: true },
+            { id: 's-a2', setNumber: 2, tag: 'fail', weightKg: 20, reps: 0, completed: true },
+          ],
+        },
+      ],
+    });
+
+    const colonStats = await getExerciseHistoryAndPB(colonExId);
+    expect(colonStats.pbSummary).toBe('42 kg x 8 (fail)');
+
+    const assistedStats = await getExerciseHistoryAndPB('assisted-pull-up-machine');
+    const latestPoint = assistedStats.historyPoints[assistedStats.historyPoints.length - 1];
+    expect(latestPoint.estimated1RM).toBeLessThan(0);
+  });
 });

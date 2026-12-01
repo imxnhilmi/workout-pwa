@@ -11,12 +11,14 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { getExerciseHistoryAndPB, type ExerciseHistoryAndPB } from '../db/database';
+import { MAX_REPS, MAX_WEIGHT_KG } from '../domain/backupValidation';
 import { computeTotalWeightKg, isReadyToProgress } from '../domain/calculations';
 import type { SetTag, WorkoutExerciseBlock, WorkoutSetLog } from '../types/workout';
 
 interface ExerciseBlockCardProps {
   block: WorkoutExerciseBlock;
   defaultIncrementKg?: number;
+  historyInfo?: ExerciseHistoryAndPB;
   onOpenSwap: (block: WorkoutExerciseBlock) => void;
   onToggleUnilateral: (blockId: string, nextUnilateral: boolean) => Promise<void> | void;
   onUpdateSet: (
@@ -42,6 +44,7 @@ const SET_TAG_OPTIONS: Array<{ value: SetTag; label: string }> = [
 export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   block,
   defaultIncrementKg = 2.5,
+  historyInfo: externalHistoryInfo,
   onOpenSwap,
   onToggleUnilateral,
   onUpdateSet,
@@ -51,23 +54,34 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   const [stepKg, setStepKg] = useState<number>(
     INCREMENT_STEPS.includes(defaultIncrementKg) ? defaultIncrementKg : 2.5
   );
-  const [historyInfo, setHistoryInfo] = useState<ExerciseHistoryAndPB | null>(null);
+  const [fetchedHistoryInfo, setFetchedHistoryInfo] = useState<ExerciseHistoryAndPB | null>(
+    null
+  );
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    setStepKg(INCREMENT_STEPS.includes(defaultIncrementKg) ? defaultIncrementKg : 2.5);
+    setDraftValues({});
+  }, [block.exerciseId, defaultIncrementKg]);
+
+  useEffect(() => {
+    if (externalHistoryInfo !== undefined) {
+      return;
+    }
     let mounted = true;
     getExerciseHistoryAndPB(block.exerciseId)
       .then((info) => {
         if (mounted) {
-          setHistoryInfo(info);
+          setFetchedHistoryInfo(info);
         }
       })
       .catch(() => {});
     return () => {
       mounted = false;
     };
-  }, [block.exerciseId]);
+  }, [block.exerciseId, externalHistoryInfo]);
 
+  const historyInfo = externalHistoryInfo ?? fetchedHistoryInfo;
   const currentReady = isReadyToProgress(block);
   const showReadyBadge = Boolean(historyInfo?.readyToProgress || currentReady);
 
@@ -97,10 +111,14 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
     if (raw.trim() === '') {
       return;
     }
-    const parsed = isFloat ? parseFloat(raw) : parseInt(raw, 10);
-    if (!Number.isNaN(parsed)) {
-      onUpdateSet(block.id, setId, { [field]: Math.max(0, parsed) });
+    const parsed = isFloat ? Number(raw) : parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) {
+      return;
     }
+    const clamped = isFloat
+      ? Math.min(MAX_WEIGHT_KG, Math.max(0, Math.round(parsed * 100) / 100))
+      : Math.min(MAX_REPS, Math.max(0, Math.trunc(parsed)));
+    onUpdateSet(block.id, setId, { [field]: clamped });
   };
 
   const handleNumericInputBlur = (
@@ -117,7 +135,10 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
 
   const adjustWeight = (set: WorkoutSetLog, delta: number) => {
     clearDraftField(set.id, 'weightKg');
-    const nextWeight = Math.max(0, Math.round((set.weightKg + delta) * 100) / 100);
+    const nextWeight = Math.min(
+      MAX_WEIGHT_KG,
+      Math.max(0, Math.round((set.weightKg + delta) * 100) / 100)
+    );
     onUpdateSet(block.id, set.id, { weightKg: nextWeight });
   };
 
@@ -128,7 +149,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   ) => {
     clearDraftField(set.id, field);
     const currentVal = set[field] ?? block.targetRepMax;
-    const nextVal = Math.max(0, currentVal + delta);
+    const nextVal = Math.min(MAX_REPS, Math.max(0, currentVal + delta));
     onUpdateSet(block.id, set.id, { [field]: nextVal });
   };
 
@@ -148,6 +169,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
       : block.loadMode === 'assisted_bw'
         ? 'kg assist'
         : 'kg';
+
+  const resolvedBaseSledKg = block.baseSledKg ?? 0;
 
   return (
     <article className="overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#131518]">
@@ -244,7 +267,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
 
         {block.loadMode === 'plate_per_side' && (
           <span className="font-mono text-[13px] text-[#4ade80]">
-            Base sled {block.baseSledKg ?? 67} kg
+            Base sled {resolvedBaseSledKg} kg
           </span>
         )}
         {block.loadMode === 'assisted_bw' && (
@@ -254,12 +277,12 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
         )}
       </div>
 
-      {/* Hairlined Set Rows (no nested box-in-a-box clutter) */}
+      {/* Hairlined Set Rows */}
       <div className="divide-y divide-white/[0.06]">
         {block.sets.map((set) => {
           const totalSledWeight =
             block.loadMode === 'plate_per_side'
-              ? computeTotalWeightKg(set.weightKg, 'plate_per_side', block.baseSledKg ?? 67)
+              ? computeTotalWeightKg(set.weightKg, 'plate_per_side', resolvedBaseSledKg)
               : undefined;
 
           const hasImbalance =
@@ -348,6 +371,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                     </button>
                     <input
                       type="number"
+                      min={0}
+                      max={MAX_WEIGHT_KG}
                       step="any"
                       inputMode="decimal"
                       value={getNumericInputValue(set.id, 'weightKg', set.weightKg)}
@@ -369,7 +394,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                   </div>
                   {totalSledWeight !== undefined && (
                     <span className="mt-1.5 font-mono text-[13px] font-medium text-[#4ade80]">
-                      = {totalSledWeight} kg total (incl. {block.baseSledKg ?? 67} kg sled)
+                      = {totalSledWeight} kg total (incl. {resolvedBaseSledKg} kg sled)
                     </span>
                   )}
                   {block.loadMode === 'assisted_bw' && (
@@ -397,6 +422,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                         </button>
                         <input
                           type="number"
+                          min={0}
+                          max={MAX_REPS}
                           inputMode="numeric"
                           value={getNumericInputValue(
                             set.id,
@@ -436,6 +463,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                         </button>
                         <input
                           type="number"
+                          min={0}
+                          max={MAX_REPS}
                           inputMode="numeric"
                           value={getNumericInputValue(
                             set.id,
@@ -476,6 +505,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                       </button>
                       <input
                         type="number"
+                        min={0}
+                        max={MAX_REPS}
                         inputMode="numeric"
                         value={getNumericInputValue(
                           set.id,
@@ -501,7 +532,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                   </div>
                 )}
 
-                {/* Complete Set Button (>= 44px touch target) */}
+                {/* Complete Set Button */}
                 <div className="flex flex-col items-end">
                   <span className="mb-1.5 text-[13px] font-medium text-[#a1a7b3]">
                     Done
