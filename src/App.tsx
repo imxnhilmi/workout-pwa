@@ -134,20 +134,16 @@ export default function App() {
   const syncDotClass =
     syncStatus.state === 'synced'
       ? 'bg-[#22c55e]'
-      : syncStatus.state === 'syncing'
-        ? 'bg-[#4ade80]'
-        : syncStatus.state === 'pending'
-          ? 'bg-[#f59e0b]'
-          : 'bg-[#7d8594]';
+      : syncStatus.state === 'pending'
+        ? 'bg-[#f59e0b]'
+        : 'bg-[#7d8594]';
 
   const syncLabel =
     syncStatus.state === 'synced'
       ? 'Synced'
-      : syncStatus.state === 'syncing'
-        ? 'Syncing...'
-        : syncStatus.state === 'pending'
-          ? 'Saved locally'
-          : null;
+      : syncStatus.state === 'pending'
+        ? 'Saved locally'
+        : null;
 
   return (
     <div className="min-h-screen bg-[#0b0c0e] text-[#f4f5f7] selection:bg-[#22c55e] selection:text-[#090a0c]">
