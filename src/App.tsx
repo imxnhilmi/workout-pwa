@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Cloud, Dumbbell, FileText, ShieldCheck } from 'lucide-react';
+import { BarChart3, Cloud, Dumbbell, FileText } from 'lucide-react';
 import { ActiveWorkoutView } from './components/ActiveWorkoutView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { DriveBackupPanel } from './components/DriveBackupPanel';
@@ -8,6 +8,13 @@ import { db, ensureSeeded } from './db/database';
 import type { Exercise, WorkoutSession, WorkoutTemplate } from './types/workout';
 
 type NavTab = 'workout' | 'progress' | 'history' | 'backup';
+
+const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Dumbbell }> = [
+  { id: 'workout', label: 'Workout', icon: Dumbbell },
+  { id: 'progress', label: 'Progress', icon: BarChart3 },
+  { id: 'history', label: 'History', icon: FileText },
+  { id: 'backup', label: 'Backup', icon: Cloud },
+];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('workout');
@@ -47,56 +54,66 @@ export default function App() {
   const activeSession = sessions.find((s) => s.status === 'active');
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-emerald-500 selection:text-zinc-950">
-      {/* Top App Bar */}
-      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
+    <div className="min-h-screen bg-[#0b0c0e] text-[#f4f5f7] selection:bg-[#22c55e] selection:text-[#090a0c]">
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
+
+      {/* Top App Bar — Opaque, 1px hairline, zero blur clutter */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0b0c0e]">
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-zinc-950 shadow-sm">
-              <Dumbbell className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-base font-extrabold tracking-tight text-zinc-100">
-                GymLog PWA
-              </h1>
-              <p className="text-[11px] text-zinc-400">
-                Upper • Lower • Arms Progressive Overload
-              </p>
-            </div>
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.12] bg-[#131518]"
+              aria-hidden="true"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <rect x="2" y="8" width="3" height="8" rx="1" fill="#22c55e" />
+                <rect x="6" y="5" width="3" height="14" rx="1" fill="#f4f5f7" />
+                <rect x="9" y="10.75" width="6" height="2.5" fill="#a1a7b3" />
+                <rect x="15" y="5" width="3" height="14" rx="1" fill="#f4f5f7" />
+                <rect x="19" y="8" width="3" height="8" rx="1" fill="#22c55e" />
+              </svg>
+            </span>
+            <span className="text-[17px] font-semibold tracking-[-0.025em] text-[#f4f5f7]">
+              GymLog
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {activeSession && (
+          <div className="flex items-center gap-3">
+            {activeSession ? (
               <button
                 type="button"
                 onClick={() => setActiveTab('workout')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300"
+                className="app-btn inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-[#22c55e]/35 bg-[#22c55e]/12 px-3 py-1.5 text-[13px] font-medium text-[#4ade80]"
               >
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                Active Session
+                <span className="h-2 w-2 rounded-full bg-[#22c55e]" />
+                <span>{activeSession.title}</span>
               </button>
+            ) : (
+              <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#7d8594]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" aria-hidden="true" />
+                <span>Offline ready</span>
+              </span>
             )}
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-400">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              Offline Ready
-            </span>
           </div>
         </div>
       </header>
 
       {/* Main Content Container */}
-      <main className="mx-auto max-w-2xl px-4 pt-4">
+      <main id="main-content" className="mx-auto max-w-3xl px-4 pt-6 sm:px-6">
         {!isReady ? (
-          <div className="py-12 text-center text-sm text-zinc-400">
+          <div className="py-16 text-center text-sm text-[#a1a7b3]">
             Loading workout database...
           </div>
         ) : (
-          <>
+          <div key={activeTab} className="animate-app-enter">
             {activeTab === 'workout' && (
               <ActiveWorkoutView
                 activeSession={activeSession}
                 exercises={exercises}
                 templates={templates}
+                sessions={sessions}
                 onSessionUpdated={refreshData}
               />
             )}
@@ -110,67 +127,45 @@ export default function App() {
             {activeTab === 'backup' && (
               <DriveBackupPanel onDataRestored={refreshData} />
             )}
-          </>
+          </div>
         )}
       </main>
 
-      {/* Bottom Mobile Navigation Bar */}
+      {/* Bottom Mobile / Docked Navigation Bar */}
       <nav
         aria-label="Bottom Navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 border-t border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-white/[0.08] bg-[#0b0c0e] pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="mx-auto grid max-w-2xl grid-cols-4 gap-1 px-2 py-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('workout')}
-            className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl py-1 text-xs font-semibold transition ${
-              activeTab === 'workout'
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Dumbbell className="mb-0.5 h-4 w-4" />
-            <span>Workout</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('progress')}
-            className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl py-1 text-xs font-semibold transition ${
-              activeTab === 'progress'
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <BarChart3 className="mb-0.5 h-4 w-4" />
-            <span>Progress</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl py-1 text-xs font-semibold transition ${
-              activeTab === 'history'
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <FileText className="mb-0.5 h-4 w-4" />
-            <span>History &amp; Notes</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('backup')}
-            className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl py-1 text-xs font-semibold transition ${
-              activeTab === 'backup'
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Cloud className="mb-0.5 h-4 w-4" />
-            <span>Drive &amp; Backup</span>
-          </button>
+        <div className="mx-auto grid max-w-3xl grid-cols-4">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => setActiveTab(id)}
+                className={`relative flex min-h-[54px] flex-col items-center justify-center gap-1 px-2 py-2 text-[13px] font-medium transition-colors ${
+                  isActive
+                    ? 'text-[#f4f5f7]'
+                    : 'text-[#7d8594] hover:text-[#a1a7b3]'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    className="absolute top-0 left-4 right-4 h-[2px] rounded-full bg-[#22c55e]"
+                    aria-hidden="true"
+                  />
+                )}
+                <Icon
+                  className={`h-[18px] w-[18px] ${
+                    isActive ? 'text-[#22c55e]' : 'text-current'
+                  }`}
+                />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
       </nav>
     </div>

@@ -1,12 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
-  Dumbbell,
   Play,
   Plus,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -38,13 +36,24 @@ interface ActiveWorkoutViewProps {
   activeSession: WorkoutSession | undefined;
   exercises: Exercise[];
   templates: WorkoutTemplate[];
+  sessions?: WorkoutSession[];
   onSessionUpdated: () => Promise<void> | void;
+}
+
+function formatCompactPB(ex: Exercise, stats?: ExerciseHistoryAndPB): string | null {
+  if (!stats || stats.pbWeightKg === undefined) return null;
+  if (ex.loadMode === 'assisted_bw') return `BW - ${stats.pbWeightKg} kg`;
+  if (ex.loadMode === 'plate_per_side' || ex.loadMode === 'per_side_only') {
+    return `${stats.pbWeightKg} kg/side`;
+  }
+  return `${stats.pbWeightKg} kg`;
 }
 
 export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   activeSession,
   exercises,
   templates,
+  sessions = [],
   onSessionUpdated,
 }) => {
   const [swapModalState, setSwapModalState] = useState<{
@@ -84,7 +93,42 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     };
   }, [exercises, activeSession?.id]);
 
-  const exerciseMap = new Map(exercises.map((e) => [e.id, e]));
+  const exerciseMap = useMemo(
+    () => new Map(exercises.map((e) => [e.id, e])),
+    [exercises]
+  );
+
+  // Suggest the split performed longest ago so exactly one primary filled CTA leads the launcher
+  const suggestedSplitId = useMemo<'upper' | 'lower' | 'arms'>(() => {
+    const completed = sessions.filter((s) => s.status === 'completed');
+    const latestBySplit: Record<'upper' | 'lower' | 'arms', string> = {
+      upper: '',
+      lower: '',
+      arms: '',
+    };
+    for (const s of completed) {
+      if (s.templateId === 'upper' || s.templateId === 'lower' || s.templateId === 'arms') {
+        const dt = s.completedAt ?? s.startedAt;
+        if (dt > latestBySplit[s.templateId]) {
+          latestBySplit[s.templateId] = dt;
+        }
+      }
+    }
+    const order: Array<'upper' | 'lower' | 'arms'> = ['upper', 'lower', 'arms'];
+    return order.reduce((oldest, current) =>
+      latestBySplit[current] < latestBySplit[oldest] ? current : oldest
+    );
+  }, [sessions]);
+
+  const readyToProgressCount = useMemo(
+    () => Object.values(statsMap).filter((s) => s.readyToProgress).length,
+    [statsMap]
+  );
+
+  const completedSessionCount = useMemo(
+    () => sessions.filter((s) => s.status === 'completed').length,
+    [sessions]
+  );
 
   const handleSessionNotesChange = (nextNotes: string) => {
     setSessionNotes(nextNotes);
@@ -194,7 +238,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       await navigator.clipboard.writeText(text);
     }
     setCopiedId(session.id);
-    setTimeout(() => setCopiedId(null), 2500);
+    setTimeout(() => setCopiedId(null), 2000);
   };
 
   // Template Launcher when no active workout
@@ -205,55 +249,58 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
     const templateCards: Array<{
       id: 'upper' | 'lower' | 'arms';
+      title: string;
       buttonLabel: string;
       subtitle: string;
-      accent: string;
       exerciseIds: string[];
     }> = [
       {
         id: 'upper',
+        title: 'Upper',
         buttonLabel: 'Start Upper Session',
-        subtitle: 'Chest, Back, Shoulders & Triceps (6 core movements)',
-        accent: 'border-emerald-500/40 hover:border-emerald-500',
+        subtitle: 'Chest, back, delts, and triceps',
         exerciseIds: upperTemplate?.defaultExerciseIds ?? [],
       },
       {
         id: 'lower',
+        title: 'Lower',
         buttonLabel: 'Start Lower Session',
-        subtitle: 'Quads, Hamstrings, Adductors/Abductors, Calves & Lower Back (7 movements)',
-        accent: 'border-sky-500/40 hover:border-sky-500',
+        subtitle: 'Leg press, hamstrings, quads, hips, calves, and lower back',
         exerciseIds: lowerTemplate?.defaultExerciseIds ?? [],
       },
       {
         id: 'arms',
+        title: 'Arms',
         buttonLabel: 'Start Arms Session',
-        subtitle: 'Triceps, Biceps, Forearms & Lateral Delts (6 movements)',
-        accent: 'border-amber-500/40 hover:border-amber-500',
+        subtitle: 'Triceps, biceps, lateral delts, and forearms',
         exerciseIds: armsTemplate?.defaultExerciseIds ?? [],
       },
     ];
 
     return (
-      <div className="space-y-6 pb-24">
+      <div className="space-y-6 pb-28">
         {/* Completed Workout Summary Banner */}
         {recentlyCompleted && (
-          <div className="rounded-2xl border border-emerald-500/50 bg-emerald-950/30 p-4 shadow-xl">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-emerald-300">
-                <CheckCircle2 className="h-5 w-5" />
-                <h3 className="text-base font-bold">
+          <section
+            aria-label="Completed session summary"
+            className="rounded-[14px] border border-[#22c55e]/35 bg-[#131518] p-5"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2.5 text-[#4ade80]">
+                <CheckCircle2 className="h-5 w-5 shrink-0" />
+                <h2 className="text-base font-semibold tracking-[-0.015em] text-[#f4f5f7]">
                   {recentlyCompleted.title} Saved!
-                </h3>
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => handleCopyText(recentlyCompleted)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+                className="app-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-[#22c55e] px-4 py-2 text-sm font-semibold text-[#090a0c] hover:bg-[#34d371]"
               >
                 {copiedId === recentlyCompleted.id ? (
                   <>
                     <ClipboardCheck className="h-4 w-4" />
-                    <span>Copied!</span>
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>
@@ -263,85 +310,127 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                 )}
               </button>
             </div>
-            <pre className="mt-3 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-200 whitespace-pre-wrap">
+            <pre className="mt-4 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0e1013] p-3.5 font-mono text-[13px] leading-relaxed text-[#d4d8e1] whitespace-pre-wrap">
               {formatSessionAsText(recentlyCompleted)}
             </pre>
-          </div>
+          </section>
         )}
 
-        {/* Intro Header */}
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-          <div className="flex items-center gap-2 text-emerald-400">
-            <Dumbbell className="h-5 w-5" />
-            <h2 className="text-lg font-bold text-zinc-100">Choose Your Split</h2>
+        {/* Open Editorial Header (no redundant wrapper card) */}
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] text-[#f4f5f7]">
+              Training splits
+            </h1>
+            <p className="mt-1 text-sm text-[#a1a7b3]">
+              Pre-filled with your latest working weights and personal bests.
+            </p>
           </div>
-          <p className="mt-1 text-xs text-zinc-400">
-            Pre-filled with your latest working weights &amp; rep targets. Swap any machine on the fly or toggle Bilateral / Unilateral L/R tracking mid-workout.
-          </p>
-        </div>
+          <div className="flex items-center gap-4 text-[13px] font-mono text-[#a1a7b3]">
+            <span>
+              <strong className="font-semibold text-[#22c55e]">{readyToProgressCount}</strong> ready to progress
+            </span>
+            <span className="text-white/20" aria-hidden="true">/</span>
+            <span>
+              <strong className="font-semibold text-[#f4f5f7]">{completedSessionCount}</strong> logged
+            </span>
+          </div>
+        </header>
 
-        {/* Split Template Cards */}
-        <div className="grid gap-4">
-          {templateCards.map((card) => (
-            <div
-              key={card.id}
-              className={`rounded-2xl border bg-zinc-900/90 p-4 transition ${card.accent}`}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-bold text-zinc-100 uppercase tracking-wide">
-                    {card.id} Split
-                  </h3>
-                  <p className="text-xs text-zinc-400">{card.subtitle}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleStartTemplate(card.id)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-zinc-950 shadow-md hover:bg-emerald-400 active:scale-[0.99]"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  <span>{card.buttonLabel}</span>
-                </button>
-              </div>
-
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {card.exerciseIds.map((exId, idx) => {
-                  const ex = exerciseMap.get(exId);
-                  if (!ex) return null;
-                  return (
-                    <span
-                      key={exId}
-                      className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1 text-xs text-zinc-300"
-                    >
-                      {idx + 1}. {ex.name}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-
-          {/* Blank / Custom Session Card */}
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-zinc-200">
-                  Freestyle / Custom Session
-                </h3>
-                <p className="text-xs text-zinc-400">
-                  Start with an empty log and add any exercises as you go.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleStartTemplate('custom')}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-bold text-zinc-100 hover:border-emerald-500/50"
+        {/* Unified Neutral Split Cards */}
+        <div className="space-y-4">
+          {templateCards.map((card) => {
+            const isPrimarySuggested = card.id === suggestedSplitId;
+            return (
+              <section
+                key={card.id}
+                className="app-card-interactive overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#131518]"
               >
-                <Sparkles className="h-4 w-4 text-emerald-400" />
-                <span>Start Custom / Blank Session</span>
-              </button>
+                <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-[#f4f5f7]">
+                        {card.title}
+                      </h2>
+                      <span className="font-mono text-[13px] text-[#7d8594]">
+                        {card.exerciseIds.length} movements
+                      </span>
+                      {isPrimarySuggested && (
+                        <span className="inline-flex items-center gap-1.5 rounded-md bg-[#22c55e]/12 px-2 py-0.5 text-[13px] font-medium text-[#4ade80]">
+                          Up next
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-sm text-[#a1a7b3]">{card.subtitle}</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleStartTemplate(card.id)}
+                    className={`app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] px-4 py-2.5 text-sm font-semibold sm:w-auto ${
+                      isPrimarySuggested
+                        ? 'bg-[#22c55e] text-[#090a0c] hover:bg-[#34d371]'
+                        : 'border border-white/[0.12] bg-[#1b1e23] text-[#f4f5f7] hover:border-white/[0.24] hover:bg-[#22262c]'
+                    }`}
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>{card.buttonLabel}</span>
+                  </button>
+                </div>
+
+                {/* Clean Hairlined Movement Roster (replaces pill cloud) */}
+                <div className="border-t border-white/[0.06] bg-[#0e1013]/60 px-5 py-3">
+                  <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+                    {card.exerciseIds.map((exId, idx) => {
+                      const ex = exerciseMap.get(exId);
+                      if (!ex) return null;
+                      const stats = statsMap[exId];
+                      const pbLabel = formatCompactPB(ex, stats);
+                      return (
+                        <li
+                          key={exId}
+                          className="flex items-center justify-between gap-3 border-b border-white/[0.05] py-2 text-[13px] last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0"
+                        >
+                          <span className="truncate text-[#e2e5ec] tabular-nums">
+                            {String(idx + 1).padStart(2, '0')}. {ex.name}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1.5 font-mono text-[13px] text-[#a1a7b3]">
+                            {stats?.readyToProgress && (
+                              <span
+                                className="h-1.5 w-1.5 rounded-full bg-[#22c55e]"
+                                title="Ready to progress"
+                              />
+                            )}
+                            <span>{pbLabel ?? '—'}</span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </section>
+            );
+          })}
+
+          {/* Blank / Custom Session Row */}
+          <section className="flex flex-col gap-3 rounded-[14px] border border-white/[0.08] bg-[#131518] p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-semibold tracking-[-0.015em] text-[#f4f5f7]">
+                Custom session
+              </h2>
+              <p className="mt-0.5 text-sm text-[#a1a7b3]">
+                Start from a blank slate and add exercises on the floor.
+              </p>
             </div>
-          </div>
+            <button
+              type="button"
+              onClick={() => handleStartTemplate('custom')}
+              className="app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-4 py-2.5 text-sm font-semibold text-[#f4f5f7] hover:border-white/[0.24] hover:bg-[#22262c] sm:w-auto"
+            >
+              <Plus className="h-4 w-4 text-[#22c55e]" />
+              <span>Start Custom / Blank Session</span>
+            </button>
+          </section>
         </div>
       </div>
     );
@@ -353,31 +442,41 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     (acc, b) => acc + b.sets.filter((s) => s.completed).length,
     0
   );
+  const progressPct = totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : 0;
 
   return (
-    <div className="space-y-4 pb-36">
-      {/* Active Session Sticky Top Summary */}
-      <div className="rounded-2xl border border-emerald-500/40 bg-zinc-900/95 p-4 shadow-lg">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5 pb-40">
+      {/* Active Session Top Summary */}
+      <section className="overflow-hidden rounded-[14px] border border-white/[0.12] bg-[#131518]">
+        <div className="h-[3px] w-full bg-white/[0.06]">
+          <div
+            className="h-full bg-[#22c55e] transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+        <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
-              <h2 className="text-lg font-bold text-zinc-100">{activeSession.title}</h2>
+            <div className="flex items-center gap-2.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#22c55e]" aria-hidden="true" />
+              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#f4f5f7]">
+                {activeSession.title}
+              </h1>
             </div>
-            <p className="text-xs text-zinc-400">
-              Completed Sets:{' '}
-              <span className="font-mono font-semibold text-emerald-400">
-                {completedSets} / {totalSets}
-              </span>{' '}
-              • Started {activeSession.startedAt.slice(0, 10)}
+            <p className="mt-1 text-[13px] text-[#a1a7b3]">
+              Sets completed:{' '}
+              <span className="font-mono font-semibold text-[#f4f5f7]">
+                {completedSets}/{totalSets}
+              </span>
+              <span className="mx-2 text-white/20">•</span>
+              <span className="font-mono">{activeSession.startedAt.slice(0, 10)}</span>
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={handleDiscardWorkout}
-              className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-300 hover:text-rose-400"
+              className="app-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-3.5 py-2 text-sm font-medium text-[#a1a7b3] hover:border-[#f43f5e]/40 hover:text-[#fda4af]"
               title="Discard active session"
             >
               <Trash2 className="h-4 w-4" />
@@ -387,14 +486,14 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             <button
               type="button"
               onClick={handleCompleteWorkout}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-bold text-zinc-950 shadow-md hover:bg-emerald-400"
+              className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#22c55e] px-4 py-2 text-sm font-semibold text-[#090a0c] hover:bg-[#34d371] sm:flex-none"
             >
               <CheckCircle2 className="h-4 w-4" />
               <span>Complete Workout</span>
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* Exercise Block Cards */}
       <div className="space-y-4">
@@ -417,23 +516,23 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         })}
       </div>
 
-      {/* Add Exercise Button & Session Notes */}
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
+      {/* Add Exercise & Session Notes */}
+      <section className="space-y-4 rounded-[14px] border border-white/[0.08] bg-[#131518] p-4 sm:p-5">
         <button
           type="button"
           onClick={() => setSwapModalState({ isOpen: true, mode: 'add' })}
-          className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-700 bg-zinc-950/60 py-3 text-sm font-semibold text-emerald-400 hover:border-emerald-500/60 hover:bg-zinc-900"
+          className="app-btn flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[10px] border border-dashed border-white/[0.18] bg-[#0e1013] py-3 text-sm font-semibold text-[#f4f5f7] hover:border-[#22c55e]/50 hover:text-[#4ade80]"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4 text-[#22c55e]" />
           <span>Add Exercise to Session</span>
         </button>
 
         <div>
           <label
             htmlFor="session-notes-input"
-            className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5"
+            className="mb-1.5 block text-[13px] font-medium text-[#a1a7b3]"
           >
-            Session Notes (optional)
+            Session Notes
           </label>
           <textarea
             id="session-notes-input"
@@ -441,11 +540,11 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             value={sessionNotes}
             onChange={(e) => handleSessionNotesChange(e.target.value)}
             onBlur={handleSessionNotesBlur}
-            placeholder="E.g. Busy cable crossover today, felt strong on rows..."
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-200 placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
+            placeholder="Notes on machine availability, cues, or energy levels..."
+            className="w-full rounded-[10px] border border-white/[0.1] bg-[#0e1013] p-3 text-base text-[#f4f5f7] placeholder-[#7d8594] focus:border-[#22c55e] focus:outline-none sm:text-sm"
           />
         </div>
-      </div>
+      </section>
 
       {/* Swap / Add Exercise Combobox Modal */}
       <SwapExerciseModal

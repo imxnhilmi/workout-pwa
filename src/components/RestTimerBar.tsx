@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Timer, Plus, Minus, X, RotateCcw } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Timer, X } from 'lucide-react';
 
 interface RestTimerBarProps {
   remainingSeconds: number | null;
@@ -144,119 +144,124 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
   const mins = Math.floor(remainingSeconds / 60);
   const secs = remainingSeconds % 60;
   const formattedTime = `${mins}:${secs.toString().padStart(2, '0')}`;
-  const pct = totalSeconds > 0 ? Math.min(100, Math.round(((totalSeconds - remainingSeconds) / totalSeconds) * 100)) : 100;
+  const pct =
+    totalSeconds > 0
+      ? Math.min(100, Math.round(((totalSeconds - remainingSeconds) / totalSeconds) * 100))
+      : 100;
   const isDone = remainingSeconds === 0;
 
   return (
     <div
-      className={`fixed bottom-20 left-3 right-3 z-40 mx-auto max-w-xl rounded-2xl border p-3.5 shadow-2xl backdrop-blur-md transition-all ${
+      className={`fixed bottom-[68px] left-3 right-3 z-40 mx-auto max-w-2xl overflow-hidden rounded-[14px] border shadow-2xl ${
         isDone
-          ? 'border-emerald-500/80 bg-emerald-950/95 text-emerald-100'
-          : 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+          ? 'border-[#22c55e] bg-[#102117] text-[#f4f5f7]'
+          : 'border-white/[0.14] bg-[#131518] text-[#f4f5f7]'
       }`}
       role="region"
       aria-label="Rest Timer"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-              isDone ? 'bg-emerald-500 text-zinc-950' : 'bg-emerald-500/20 text-emerald-400'
-            }`}
-          >
-            <Timer className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-baseline gap-2">
-              <span className="font-mono text-2xl font-bold tracking-tight">
-                {isDone ? 'REST COMPLETE!' : formattedTime}
-              </span>
-              {!isDone && (
-                <span className="text-xs text-zinc-400">
-                  / {totalSeconds}s
-                </span>
-              )}
-            </div>
-            {exerciseName && (
-              <p className="truncate text-xs text-zinc-400">
-                Next set: {exerciseName}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => handleAdjustSeconds(-15)}
-            className="flex min-h-[44px] items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 text-xs font-semibold text-zinc-200 active:bg-zinc-700"
-            title="Subtract 15 seconds"
-          >
-            <Minus className="mr-0.5 h-3 w-3" />
-            15s
-          </button>
-          <button
-            type="button"
-            onClick={() => handleAdjustSeconds(30)}
-            className="flex min-h-[44px] items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 text-xs font-semibold text-zinc-200 active:bg-zinc-700"
-            title="Add 30 seconds"
-          >
-            <Plus className="mr-0.5 h-3 w-3" />
-            30s
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              targetEndTimeRef.current = null;
-              lastReportedRemainingRef.current = null;
-              onUpdateRemaining(null);
-            }}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-300 hover:text-white active:bg-zinc-700"
-            aria-label="Skip rest timer"
-            title="Dismiss timer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Progress bar */}
-      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+      {/* Top 2px Progress Hairline */}
+      <div className="h-[3px] w-full bg-white/[0.08]">
         <div
-          className="h-full bg-emerald-500 transition-all duration-300"
+          className="h-full bg-[#22c55e] transition-all duration-300"
           style={{ width: `${pct}%` }}
         />
       </div>
 
-      {/* Presets row */}
-      <div className="mt-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-            Presets:
-          </span>
-          {PRESETS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => handleSelectPresetClick(preset)}
-              className={`rounded-md px-2 py-1 text-xs font-medium transition ${
-                totalSeconds === preset
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                  : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+      <div className="p-3.5 sm:px-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-3">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] ${
+                isDone
+                  ? 'bg-[#22c55e] text-[#090a0c]'
+                  : 'border border-white/[0.08] bg-[#1b1e23] text-[#22c55e]'
               }`}
             >
-              {preset}s
+              <Timer className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono text-2xl font-semibold tracking-tight text-[#f4f5f7]">
+                  {isDone ? 'REST COMPLETE!' : formattedTime}
+                </span>
+                {!isDone && (
+                  <span className="font-mono text-[13px] text-[#7d8594]">
+                    / {totalSeconds}s
+                  </span>
+                )}
+              </div>
+              {exerciseName && (
+                <p className="truncate text-[13px] text-[#a1a7b3]">
+                  Next: {exerciseName}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleAdjustSeconds(-15)}
+              className="app-btn flex min-h-[44px] items-center justify-center rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-2.5 text-[13px] font-medium text-[#e2e5ec] hover:border-white/[0.24]"
+              title="Subtract 15 seconds"
+            >
+              <Minus className="mr-0.5 h-3.5 w-3.5" />
+              15s
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => handleAdjustSeconds(30)}
+              className="app-btn flex min-h-[44px] items-center justify-center rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-2.5 text-[13px] font-medium text-[#e2e5ec] hover:border-white/[0.24]"
+              title="Add 30 seconds"
+            >
+              <Plus className="mr-0.5 h-3.5 w-3.5" />
+              30s
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                targetEndTimeRef.current = null;
+                lastReportedRemainingRef.current = null;
+                onUpdateRemaining(null);
+              }}
+              className="app-btn flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] border border-white/[0.12] bg-[#1b1e23] text-[#a1a7b3] hover:text-[#f4f5f7]"
+              aria-label="Skip rest timer"
+              title="Dismiss timer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => handleSelectPresetClick(totalSeconds)}
-          className="flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-zinc-200"
-        >
-          <RotateCcw className="h-3 w-3" />
-          Restart
-        </button>
+
+        {/* Presets Row */}
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[13px] font-medium text-[#7d8594]">Presets</span>
+            {PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => handleSelectPresetClick(preset)}
+                className={`min-h-[34px] rounded-[6px] px-2.5 py-1 font-mono text-[13px] font-medium transition-colors ${
+                  totalSeconds === preset
+                    ? 'bg-[#22c55e]/20 text-[#4ade80]'
+                    : 'bg-[#1b1e23] text-[#a1a7b3] hover:text-[#f4f5f7]'
+                }`}
+              >
+                {preset}s
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => handleSelectPresetClick(totalSeconds)}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2 text-[13px] font-medium text-[#a1a7b3] hover:text-[#f4f5f7]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Restart</span>
+          </button>
+        </div>
       </div>
     </div>
   );

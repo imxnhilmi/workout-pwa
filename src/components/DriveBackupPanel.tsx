@@ -28,7 +28,7 @@ export const DriveBackupPanel: React.FC<DriveBackupPanelProps> = ({ onDataRestor
     message: string;
   }>({
     configured: false,
-    message: 'Checking server .env Google Drive status...',
+    message: 'Checking server Google Drive status...',
   });
   const [isSyncing, setIsSyncing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -50,12 +50,12 @@ export const DriveBackupPanel: React.FC<DriveBackupPanelProps> = ({ onDataRestor
       const result = await shareOrDownloadBackupFile();
       setStatusMessage(
         result === 'shared'
-          ? 'Opened native Share sheet — choose Google Drive to save your backup.'
+          ? 'Opened native Share sheet. Choose Google Drive to save your backup.'
           : 'Downloaded workout backup JSON file to your device.'
       );
     } catch (err) {
       setStatusMessage(
-        err instanceof Error ? err.message : 'Share / download cancelled or failed.'
+        err instanceof Error ? err.message : 'Share or download cancelled.'
       );
     }
   };
@@ -110,51 +110,64 @@ export const DriveBackupPanel: React.FC<DriveBackupPanelProps> = ({ onDataRestor
   };
 
   return (
-    <div className="space-y-5 pb-24">
+    <div className="space-y-6 pb-28">
+      {/* Open Editorial Header */}
+      <header>
+        <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] text-[#f4f5f7]">
+          Backup &amp; Google Drive
+        </h1>
+        <p className="mt-1 text-sm text-[#a1a7b3]">
+          Your workout history lives offline on this device. Export to Google Drive or JSON anytime.
+        </p>
+      </header>
+
       {/* Status Banner */}
       {statusMessage && (
-        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 text-xs font-medium text-emerald-200">
+        <div
+          role="status"
+          className="rounded-[12px] border border-[#22c55e]/35 bg-[#22c55e]/10 px-4 py-3 text-sm font-medium text-[#e2e5ec]"
+        >
           {statusMessage}
         </div>
       )}
 
-      {/* Tier 1: Mobile Share Sheet / Local JSON Backup */}
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/90 p-4 shadow-lg space-y-4">
-        <div className="flex items-center gap-2 text-emerald-400">
-          <HardDrive className="h-5 w-5" />
-          <h2 className="text-lg font-bold text-zinc-100">
-            Instant Google Drive Share &amp; Local Backup
+      {/* Local & Mobile Drive Backup */}
+      <section className="space-y-4 rounded-[14px] border border-white/[0.08] bg-[#131518] p-5">
+        <div className="flex items-center gap-2.5">
+          <HardDrive className="h-5 w-5 text-[#22c55e]" />
+          <h2 className="text-base font-semibold tracking-[-0.015em] text-[#f4f5f7]">
+            On-device &amp; mobile Drive backup
           </h2>
         </div>
-        <p className="text-xs text-zinc-400">
-          All workout sessions and custom exercises are stored offline in IndexedDB. Use the 1-tap Share button on mobile to save directly to your Google Drive app without any cloud setup.
+        <p className="text-sm leading-relaxed text-[#a1a7b3]">
+          Sessions and custom exercises are stored in IndexedDB for instant offline logging. Use Share on mobile to drop a backup straight into Google Drive with no API setup.
         </p>
 
         <div className="grid gap-3 sm:grid-cols-3">
           <button
             type="button"
             onClick={handleShareOrSaveToDrive}
-            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-xs font-bold text-zinc-950 shadow-md hover:bg-emerald-400"
+            className="app-btn flex min-h-[48px] items-center justify-center gap-2 rounded-[10px] bg-[#22c55e] px-4 py-3 text-[13px] font-semibold text-[#090a0c] hover:bg-[#34d371]"
           >
-            <Share2 className="h-4 w-4" />
+            <Share2 className="h-4 w-4 shrink-0" />
             <span>Save / Share to Google Drive</span>
           </button>
 
           <button
             type="button"
             onClick={handleDirectDownload}
-            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-3 text-xs font-bold text-zinc-100 hover:border-emerald-500/50"
+            className="app-btn flex min-h-[48px] items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-4 py-3 text-[13px] font-semibold text-[#f4f5f7] hover:border-white/[0.24]"
           >
-            <Download className="h-4 w-4 text-emerald-400" />
+            <Download className="h-4 w-4 shrink-0 text-[#22c55e]" />
             <span>Download JSON Backup</span>
           </button>
 
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-3 text-xs font-bold text-zinc-100 hover:border-emerald-500/50"
+            className="app-btn flex min-h-[48px] items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-4 py-3 text-[13px] font-semibold text-[#f4f5f7] hover:border-white/[0.24]"
           >
-            <Upload className="h-4 w-4 text-sky-400" />
+            <Upload className="h-4 w-4 shrink-0 text-[#a1a7b3]" />
             <span>Import JSON Backup</span>
           </button>
           <input
@@ -166,40 +179,40 @@ export const DriveBackupPanel: React.FC<DriveBackupPanelProps> = ({ onDataRestor
             aria-label="Import JSON Backup File"
           />
         </div>
-      </div>
+      </section>
 
-      {/* Tier 2: Server-Side .env Google Drive API Cloud Sync */}
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/90 p-4 shadow-lg space-y-4">
+      {/* Server-Side .env Google Drive API Cloud Sync */}
+      <section className="space-y-4 rounded-[14px] border border-white/[0.08] bg-[#131518] p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sky-400">
-            <Cloud className="h-5 w-5" />
-            <h2 className="text-lg font-bold text-zinc-100">
-              Google Drive Cloud Sync (Server .env)
+          <div className="flex items-center gap-2.5">
+            <Cloud className="h-5 w-5 text-[#a1a7b3]" />
+            <h2 className="text-base font-semibold tracking-[-0.015em] text-[#f4f5f7]">
+              Google Drive cloud sync
             </h2>
           </div>
 
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[13px] font-medium ${
               driveServerStatus.configured
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                : 'border-zinc-700 bg-zinc-800 text-zinc-400'
+                ? 'border-[#22c55e]/35 bg-[#22c55e]/12 text-[#4ade80]'
+                : 'border-white/[0.1] bg-[#0e1013] text-[#a1a7b3]'
             }`}
           >
             <ShieldCheck className="h-3.5 w-3.5" />
-            {driveServerStatus.configured ? 'Credentials Active' : '.env Not Configured'}
+            <span>{driveServerStatus.configured ? 'Connected' : 'Server .env not set'}</span>
           </span>
         </div>
 
-        <p className="text-xs text-zinc-400">{driveServerStatus.message}</p>
+        <p className="text-sm text-[#a1a7b3]">{driveServerStatus.message}</p>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <button
             type="button"
             disabled={isSyncing}
             onClick={() => handleServerSync('push')}
-            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-xs font-bold text-zinc-100 hover:border-emerald-500/50 disabled:opacity-50"
+            className="app-btn flex min-h-[48px] items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-4 py-3 text-[13px] font-semibold text-[#f4f5f7] hover:border-white/[0.24] disabled:opacity-50"
           >
-            <CloudUpload className="h-4 w-4 text-emerald-400" />
+            <CloudUpload className="h-4 w-4 text-[#22c55e]" />
             <span>Push to Google Drive</span>
           </button>
 
@@ -207,22 +220,19 @@ export const DriveBackupPanel: React.FC<DriveBackupPanelProps> = ({ onDataRestor
             type="button"
             disabled={isSyncing}
             onClick={() => handleServerSync('pull')}
-            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-xs font-bold text-zinc-100 hover:border-sky-500/50 disabled:opacity-50"
+            className="app-btn flex min-h-[48px] items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-4 py-3 text-[13px] font-semibold text-[#f4f5f7] hover:border-white/[0.24] disabled:opacity-50"
           >
-            <CloudDownload className="h-4 w-4 text-sky-400" />
+            <CloudDownload className="h-4 w-4 text-[#a1a7b3]" />
             <span>Pull from Google Drive</span>
           </button>
         </div>
 
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-950 p-3 text-[11px] text-zinc-400 space-y-1">
-          <p className="font-semibold text-zinc-300">Zero-Leak Security Architecture:</p>
-          <p>
-            OAuth secrets (<code className="text-emerald-400">GOOGLE_CLIENT_ID</code>,{' '}
-            <code className="text-emerald-400">GOOGLE_CLIENT_SECRET</code>,{' '}
-            <code className="text-emerald-400">GOOGLE_REFRESH_TOKEN</code>) are read exclusively on the server via <code className="text-zinc-300">.env</code> and never bundled into client JavaScript.
-          </p>
-        </div>
-      </div>
+        <p className="border-t border-white/[0.06] pt-3 text-[13px] leading-relaxed text-[#7d8594]">
+          OAuth credentials (<code className="font-mono text-[#d4d8e1]">GOOGLE_CLIENT_ID</code>,{' '}
+          <code className="font-mono text-[#d4d8e1]">GOOGLE_CLIENT_SECRET</code>,{' '}
+          <code className="font-mono text-[#d4d8e1]">GOOGLE_REFRESH_TOKEN</code>) stay strictly in server-side <code className="font-mono text-[#d4d8e1]">.env</code> and are never bundled into the browser.
+        </p>
+      </section>
     </div>
   );
 };

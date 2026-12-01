@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, BarChart3, Search, TrendingUp } from 'lucide-react';
+import { Award, Search, TrendingUp } from 'lucide-react';
 import { getAllExercisesHistoryAndPB, type ExerciseHistoryAndPB } from '../db/database';
 import type { Category, Exercise } from '../types/workout';
 
@@ -56,21 +56,22 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
   const points = selectedStats?.historyPoints ?? [];
 
   const metricLabel: Record<MetricType, string> = {
-    topWeightKg: 'Top Weight (kg)',
+    topWeightKg: 'Top weight (kg)',
     estimated1RM: 'Estimated 1RM (kg)',
-    totalVolumeKg: 'Total Working Volume (kg)',
+    totalVolumeKg: 'Working volume (kg)',
   };
 
   // Compute SVG chart coordinates
   const chartWidth = 560;
-  const chartHeight = 190;
-  const padX = 44;
-  const padY = 26;
+  const chartHeight = 200;
+  const padX = 48;
+  const padY = 28;
+  const bottomY = chartHeight - padY;
 
   const values = points.map((p) => p[metric]);
   const minVal = values.length > 0 ? Math.min(...values) : 0;
   const maxVal = values.length > 0 ? Math.max(...values) : 100;
-  const span = maxVal - minVal === 0 ? Math.max(1, maxVal * 0.2) : maxVal - minVal;
+  const span = maxVal - minVal === 0 ? Math.max(1, Math.abs(maxVal) * 0.2 || 10) : maxVal - minVal;
 
   const chartCoords = points.map((pt, idx) => {
     const x =
@@ -79,26 +80,46 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
         : padX + (idx / (points.length - 1)) * (chartWidth - padX * 2);
     const val = pt[metric];
     const normY = (val - (minVal - span * 0.1)) / (span * 1.2);
-    const y = chartHeight - padY - normY * (chartHeight - padY * 2);
+    const y = bottomY - normY * (chartHeight - padY * 2);
     return { x, y, val, date: pt.date };
   });
 
   const polylinePoints = chartCoords.map((c) => `${c.x},${c.y}`).join(' ');
+  const areaPoints =
+    chartCoords.length > 1
+      ? `${chartCoords[0].x},${bottomY} ${polylinePoints} ${chartCoords[chartCoords.length - 1].x},${bottomY}`
+      : '';
 
   return (
-    <div className="space-y-6 pb-24">
-      {/* Progression Chart Card */}
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/90 p-4 shadow-lg">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-emerald-400">
-            <BarChart3 className="h-5 w-5" />
-            <h2 className="text-lg font-bold text-zinc-100">
-              Progression &amp; Strength Analytics
-            </h2>
-          </div>
+    <div className="space-y-8 pb-28">
+      {/* Open Editorial Header */}
+      <header>
+        <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] text-[#f4f5f7]">
+          Progress
+        </h1>
+        <p className="mt-1 text-sm text-[#a1a7b3]">
+          Track top weight, estimated 1RM, working volume, and exercises ready for a load increase.
+        </p>
+      </header>
 
-          {/* Metric Selector Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
+      {/* Progression Chart Surface */}
+      <section className="overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#131518]">
+        <div className="flex flex-col gap-3 border-b border-white/[0.08] p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <select
+            aria-label="Select exercise for chart"
+            value={selectedExercise?.id ?? ''}
+            onChange={(e) => setSelectedExerciseId(e.target.value)}
+            className="min-h-[44px] w-full flex-1 rounded-[10px] border border-white/[0.12] bg-[#0e1013] px-3.5 py-2 text-sm font-medium text-[#f4f5f7] focus:border-[#22c55e] focus:outline-none sm:max-w-sm"
+          >
+            {exercises.map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.name} ({ex.category})
+              </option>
+            ))}
+          </select>
+
+          {/* Segmented Metric Switcher */}
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-white/[0.08] bg-[#0e1013] p-0.5">
             {(
               [
                 ['topWeightKg', 'Top Weight'],
@@ -110,10 +131,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
                 key={key}
                 type="button"
                 onClick={() => setMetric(key)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`min-h-[36px] rounded-[6px] px-3 py-1 text-[13px] font-medium transition-colors ${
                   metric === key
-                    ? 'bg-emerald-500 text-zinc-950'
-                    : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[#22c55e] text-[#090a0c]'
+                    : 'text-[#a1a7b3] hover:text-[#f4f5f7]'
                 }`}
               >
                 {label}
@@ -122,49 +143,65 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
           </div>
         </div>
 
-        {/* Exercise Selector Dropdown */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <select
-            aria-label="Select exercise for chart"
-            value={selectedExercise?.id ?? ''}
-            onChange={(e) => setSelectedExerciseId(e.target.value)}
-            className="w-full sm:w-auto flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm font-semibold text-zinc-100 focus:border-emerald-500 focus:outline-none"
-          >
-            {exercises.map((ex) => (
-              <option key={ex.id} value={ex.id}>
-                {ex.name} ({ex.category.toUpperCase()})
-              </option>
-            ))}
-          </select>
-
-          {selectedStats?.pbSummary && (
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-mono font-semibold text-amber-300">
-              <Award className="h-4 w-4 text-amber-400" />
-              <span>PB: {selectedStats.pbSummary}</span>
-            </div>
-          )}
+        {/* Key Stats Strip */}
+        <div className="grid grid-cols-1 divide-y divide-white/[0.06] border-b border-white/[0.06] bg-[#0e1013]/50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="px-5 py-3">
+            <span className="block text-[13px] text-[#7d8594]">Personal best</span>
+            <span className="mt-0.5 flex items-center gap-1.5 font-mono text-sm font-semibold text-[#f4f5f7]">
+              <Award className="h-3.5 w-3.5 shrink-0 text-[#f59e0b]" />
+              <span className="truncate">
+                {selectedStats?.pbSummary ? `PB: ${selectedStats.pbSummary}` : 'None yet'}
+              </span>
+            </span>
+          </div>
+          <div className="px-5 py-3">
+            <span className="block text-[13px] text-[#7d8594]">Logged sessions</span>
+            <span className="mt-0.5 block font-mono text-sm font-semibold text-[#f4f5f7]">
+              {points.length}
+            </span>
+          </div>
+          <div className="px-5 py-3">
+            <span className="block text-[13px] text-[#7d8594]">Overload status</span>
+            <span className="mt-0.5 block text-sm font-medium">
+              {selectedStats?.readyToProgress ? (
+                <span className="inline-flex items-center gap-1.5 text-[#4ade80]">
+                  <TrendingUp className="h-4 w-4" />
+                  Ready to Progress
+                </span>
+              ) : (
+                <span className="text-[#a1a7b3]">Building reps</span>
+              )}
+            </span>
+          </div>
         </div>
 
         {/* SVG Chart */}
-        <div className="mt-4 rounded-xl border border-zinc-800/90 bg-zinc-950 p-3">
-          <div className="mb-1 flex items-center justify-between text-xs text-zinc-400">
-            <span>{selectedExercise?.name}</span>
-            <span className="font-mono text-emerald-400">{metricLabel[metric]}</span>
+        <div className="bg-[#0e1013] p-4 sm:p-5">
+          <div className="mb-2 flex items-center justify-between text-[13px] text-[#a1a7b3]">
+            <span className="font-medium text-[#e2e5ec]">{selectedExercise?.name}</span>
+            <span className="font-mono text-[#4ade80]">{metricLabel[metric]}</span>
           </div>
 
           {chartCoords.length === 0 ? (
-            <div className="flex h-40 items-center justify-center text-xs text-zinc-500">
+            <div className="flex h-44 items-center justify-center text-sm text-[#7d8594]">
               No completed sessions logged for this exercise yet.
             </div>
           ) : (
             <svg
               viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-              className="h-44 w-full overflow-visible"
+              className="h-48 w-full overflow-visible"
               role="img"
               aria-label={`Progression chart for ${selectedExercise?.name}`}
             >
+              <defs>
+                <linearGradient id="gymlog-area-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#22c55e" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="#22c55e" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+
               {/* Horizontal Guide Lines */}
-              {[0.2, 0.5, 0.8].map((ratio, i) => {
+              {[0.15, 0.5, 0.85].map((ratio, i) => {
                 const y = padY + ratio * (chartHeight - padY * 2);
                 return (
                   <line
@@ -173,18 +210,23 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
                     y1={y}
                     x2={chartWidth - padX}
                     y2={y}
-                    stroke="#27272a"
+                    stroke="rgba(255,255,255,0.08)"
                     strokeDasharray="4 4"
                   />
                 );
               })}
 
+              {/* Subtle Area Fill */}
+              {areaPoints && (
+                <polygon points={areaPoints} fill="url(#gymlog-area-fill)" />
+              )}
+
               {/* Connecting Line */}
               {chartCoords.length > 1 && (
                 <polyline
                   fill="none"
-                  stroke="#10b981"
-                  strokeWidth="3"
+                  stroke="#22c55e"
+                  strokeWidth="2.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   points={polylinePoints}
@@ -197,15 +239,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
                   <circle
                     cx={pt.x}
                     cy={pt.y}
-                    r="5.5"
-                    className="fill-emerald-400 stroke-zinc-950"
-                    strokeWidth="2"
+                    r="5"
+                    fill="#22c55e"
+                    stroke="#0e1013"
+                    strokeWidth="2.5"
                   />
                   <text
                     x={pt.x}
-                    y={pt.y - 10}
+                    y={pt.y - 12}
                     textAnchor="middle"
-                    className="fill-zinc-200 font-mono text-[11px] font-bold"
+                    className="fill-[#f4f5f7] font-mono text-[12px] font-semibold"
                   >
                     {pt.val}
                   </text>
@@ -213,7 +256,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
                     x={pt.x}
                     y={chartHeight - 6}
                     textAnchor="middle"
-                    className="fill-zinc-500 font-mono text-[10px]"
+                    className="fill-[#7d8594] font-mono text-[11px]"
                   >
                     {pt.date.slice(5)}
                   </text>
@@ -222,27 +265,29 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
             </svg>
           )}
         </div>
-      </div>
+      </section>
 
       {/* Personal Best Directory */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold text-zinc-100">Personal Best Directory</h2>
-          <span className="text-xs text-zinc-400">
-            Showing {filteredExercises.length} of {exercises.length} exercises
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-xl font-semibold tracking-[-0.02em] text-[#f4f5f7]">
+            Personal Best Directory
+          </h2>
+          <span className="font-mono text-[13px] text-[#7d8594]">
+            {filteredExercises.length} of {exercises.length} exercises
           </span>
         </div>
 
         {/* Search & Category Filter */}
-        <div className="flex flex-col sm:flex-row gap-2.5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7d8594]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search exercises or baseline notes..."
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 py-2.5 pl-10 pr-4 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
+              placeholder="Search exercises or notes..."
+              className="min-h-[44px] w-full rounded-[10px] border border-white/[0.1] bg-[#131518] py-2.5 pl-10 pr-4 text-base text-[#f4f5f7] placeholder-[#7d8594] focus:border-[#22c55e] focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -260,10 +305,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
                 key={key}
                 type="button"
                 onClick={() => setCategoryFilter(key)}
-                className={`rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                className={`app-btn min-h-[44px] rounded-[10px] px-3.5 py-2 text-[13px] font-medium ${
                   categoryFilter === key
-                    ? 'bg-emerald-500 text-zinc-950'
-                    : 'border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[#22c55e] text-[#090a0c]'
+                    : 'border border-white/[0.1] bg-[#131518] text-[#a1a7b3] hover:border-white/[0.2] hover:text-[#f4f5f7]'
                 }`}
               >
                 {label}
@@ -276,44 +321,52 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ exercises }) => {
         <div className="grid gap-3 sm:grid-cols-2">
           {filteredExercises.map((ex) => {
             const info = pbMap[ex.id];
+            const isSelected = selectedExercise?.id === ex.id;
             return (
-              <div
+              <button
                 key={ex.id}
+                type="button"
                 onClick={() => setSelectedExerciseId(ex.id)}
-                className={`cursor-pointer rounded-2xl border p-3.5 transition ${
-                  selectedExercise?.id === ex.id
-                    ? 'border-emerald-500/60 bg-zinc-900'
-                    : 'border-zinc-800/80 bg-zinc-900/70 hover:border-zinc-700'
+                className={`app-card-interactive flex flex-col justify-between rounded-[14px] border p-4 text-left ${
+                  isSelected
+                    ? 'border-[#22c55e]/55 bg-[#131518]'
+                    : 'border-white/[0.08] bg-[#131518]'
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      {ex.category} • {ex.isUnilateral ? 'Unilateral L/R' : 'Bilateral'}
-                    </span>
-                    <h3 className="text-sm font-bold text-zinc-100">{ex.name}</h3>
+                <div className="w-full">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[13px] capitalize text-[#7d8594]">
+                        {ex.category} • {ex.isUnilateral ? 'Unilateral L/R' : 'Bilateral'}
+                      </span>
+                      <h3 className="mt-0.5 text-[15px] font-semibold text-[#f4f5f7]">
+                        {ex.name}
+                      </h3>
+                    </div>
+
+                    {info?.readyToProgress && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#22c55e]/35 bg-[#22c55e]/12 px-2 py-0.5 text-[13px] font-medium text-[#4ade80]">
+                        <TrendingUp className="h-3.5 w-3.5" />
+                        Ready
+                      </span>
+                    )}
                   </div>
 
-                  {info?.readyToProgress && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                      <TrendingUp className="h-3 w-3" />
-                      Ready to Progress
-                    </span>
+                  <div className="mt-3 border-t border-white/[0.06] pt-2.5 font-mono text-[13px] font-medium text-[#4ade80]">
+                    {info?.pbSummary ? `PB: ${info.pbSummary}` : 'No logged sets yet'}
+                  </div>
+
+                  {ex.notes && (
+                    <p className="mt-1.5 text-[13px] leading-relaxed text-[#a1a7b3]">
+                      {ex.notes}
+                    </p>
                   )}
                 </div>
-
-                <div className="mt-2 rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3 py-2 font-mono text-xs text-emerald-300">
-                  {info?.pbSummary ? `PB: ${info.pbSummary}` : 'No logged sets yet'}
-                </div>
-
-                {ex.notes && (
-                  <p className="mt-2 text-xs text-zinc-400">{ex.notes}</p>
-                )}
-              </div>
+              </button>
             );
           })}
         </div>
-      </div>
+      </section>
     </div>
   );
 };

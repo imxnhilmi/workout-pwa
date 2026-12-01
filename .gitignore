@@ -40,5 +40,6 @@ Thumbs.db
 *.sln
 *.sw?
 .superpowers/
+.taste-skill/
 
 

@@ -12,12 +12,17 @@ export default defineConfig({
     driveApiVitePlugin(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        clientsClaim: true,
+        skipWaiting: true,
+        cleanupOutdatedCaches: true,
+      },
       manifest: {
-        name: 'Custom Gym Workout Tracker',
+        name: 'GymLog — Progressive Overload Tracker',
         short_name: 'GymLog',
-        description: 'Fast, offline-first progressive overload gym workout tracker',
-        theme_color: '#09090b',
-        background_color: '#09090b',
+        description: 'Offline-first progressive overload gym workout tracker',
+        theme_color: '#0b0c0e',
+        background_color: '#0b0c0e',
         display: 'standalone',
         orientation: 'portrait',
         icons: [
