@@ -88,6 +88,16 @@ export async function ensureSeeded(): Promise<void> {
   });
 }
 
+export async function resetLocalDatabaseForAccountSwitch(): Promise<void> {
+  await db.transaction('rw', db.exercises, db.templates, db.sessions, async () => {
+    await db.sessions.clear();
+    await db.exercises.clear();
+    await db.templates.clear();
+    await db.exercises.bulkPut(INITIAL_EXERCISES);
+    await db.templates.bulkPut(DEFAULT_TEMPLATES);
+  });
+}
+
 export interface ExerciseHistoryPoint {
   date: string;
   sessionId: string;
@@ -211,10 +221,10 @@ export async function getExerciseHistoryAndPB(
   const readyToProgress = lastBlock ? isReadyToProgress(lastBlock) : false;
   const pbSummary = pbBlock
     ? (() => {
-        const line = formatExerciseBlockLine(pbBlock);
-        const prefix = `- ${pbBlock.exerciseName}: `;
-        return line.startsWith(prefix) ? line.slice(prefix.length) : line;
-      })()
+      const line = formatExerciseBlockLine(pbBlock);
+      const prefix = `- ${pbBlock.exerciseName}: `;
+      return line.startsWith(prefix) ? line.slice(prefix.length) : line;
+    })()
     : undefined;
 
   return {
@@ -251,6 +261,7 @@ async function buildExerciseBlock(
     overrideUnilateral?: boolean;
     swappedFromExerciseId?: string;
     fallbackSetCount?: number;
+    defaultRestSeconds?: number;
     completedSessions?: WorkoutSession[];
   }
 ): Promise<WorkoutExerciseBlock> {
@@ -320,14 +331,15 @@ async function buildExerciseBlock(
     baseSledKg: exercise.baseSledKg,
     isUnilateral,
     targetRepMax: exercise.targetRepMax,
-    restSeconds: lastBlock?.restSeconds ?? 120,
+    restSeconds: lastBlock?.restSeconds ?? options?.defaultRestSeconds ?? 120,
     sets,
     notes: exercise.notes,
   };
 }
 
 export async function startSessionFromTemplate(
-  templateId: 'upper' | 'lower' | 'arms' | 'custom'
+  templateId: 'upper' | 'lower' | 'arms' | 'custom',
+  defaultRestSeconds?: number
 ): Promise<WorkoutSession> {
   await ensureSeeded();
 
@@ -356,7 +368,10 @@ export async function startSessionFromTemplate(
         for (const exerciseId of template.defaultExerciseIds) {
           const exercise = await db.exercises.get(exerciseId);
           if (exercise) {
-            const block = await buildExerciseBlock(exercise, { completedSessions });
+            const block = await buildExerciseBlock(exercise, {
+              completedSessions,
+              defaultRestSeconds,
+            });
             blocks.push(block);
           }
         }
@@ -602,24 +617,24 @@ export async function addSetToBlock(
 
     const newSet: WorkoutSetLog = block.isUnilateral
       ? {
-          id: createId('set'),
-          setNumber: block.sets.length + 1,
-          tag: 'fail',
-          weightKg,
-          totalWeightKg,
-          repsLeft: lastSet?.repsLeft ?? block.targetRepMax,
-          repsRight: lastSet?.repsRight ?? block.targetRepMax,
-          completed: false,
-        }
+        id: createId('set'),
+        setNumber: block.sets.length + 1,
+        tag: 'fail',
+        weightKg,
+        totalWeightKg,
+        repsLeft: lastSet?.repsLeft ?? block.targetRepMax,
+        repsRight: lastSet?.repsRight ?? block.targetRepMax,
+        completed: false,
+      }
       : {
-          id: createId('set'),
-          setNumber: block.sets.length + 1,
-          tag: 'fail',
-          weightKg,
-          totalWeightKg,
-          reps: lastSet?.reps ?? block.targetRepMax,
-          completed: false,
-        };
+        id: createId('set'),
+        setNumber: block.sets.length + 1,
+        tag: 'fail',
+        weightKg,
+        totalWeightKg,
+        reps: lastSet?.reps ?? block.targetRepMax,
+        completed: false,
+      };
 
     const updatedBlocks = [...session.blocks];
     updatedBlocks[blockIndex] = {

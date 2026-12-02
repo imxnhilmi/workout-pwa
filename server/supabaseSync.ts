@@ -3,7 +3,11 @@ import { isValidBackupPayload } from '../src/domain/backupValidation.js';
 export interface SupabaseEnvConfig {
   url: string;
   apiKey: string;
-  snapshotId: string;
+}
+
+export interface SupabaseAuthContext {
+  userId: string;
+  accessToken: string;
 }
 
 export interface SupabaseSyncResult {
@@ -11,6 +15,7 @@ export interface SupabaseSyncResult {
   code?:
     | 'EMPTY'
     | 'NOT_CONFIGURED'
+    | 'UNAUTHORIZED'
     | 'RLS_BLOCKED'
     | 'TABLE_MISSING'
     | 'INVALID_PAYLOAD'
@@ -21,22 +26,22 @@ export interface SupabaseSyncResult {
   payload?: unknown;
 }
 
-const VALID_SNAPSHOT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
-const UPSTREAM_TIMEOUT_MS = 10_000;
+const VALID_USER_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+export const UPSTREAM_TIMEOUT_MS = 10_000;
 
 export function resolveSupabaseConfig(
   env: Record<string, string | undefined>
 ): SupabaseEnvConfig | null {
   const rawUrl = (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   const apiKey = (
+    env.SUPABASE_API_KEY ??
+    env.SUPABASE_ANON_KEY ??
     env.SUPABASE_SECRET_KEY ??
     env.SUPABASE_SERVICE_ROLE_KEY ??
-    env.SUPABASE_API_KEY ??
     ''
   ).trim();
-  const snapshotId = (env.SUPABASE_SNAPSHOT_ID ?? 'default').trim() || 'default';
 
-  if (!rawUrl || !apiKey || !VALID_SNAPSHOT_ID_RE.test(snapshotId)) {
+  if (!rawUrl || !apiKey) {
     return null;
   }
 
@@ -53,11 +58,12 @@ export function resolveSupabaseConfig(
     return null;
   }
 
-  return { url: parsedUrl.origin, apiKey, snapshotId };
+  return { url: parsedUrl.origin, apiKey };
 }
 
-function buildSupabaseHeaders(
+export function buildSupabaseHeaders(
   apiKey: string,
+  userAccessToken?: string,
   extra?: Record<string, string>
 ): Record<string, string> {
   const headers: Record<string, string> = {
@@ -66,35 +72,52 @@ function buildSupabaseHeaders(
     ...extra,
   };
 
-  // Legacy JWT keys (anon / service_role) use Authorization: Bearer;
-  // opaque sb_publishable_ / sb_secret_ keys authenticate via apikey header.
-  if (apiKey.split('.').length === 3) {
+  if (userAccessToken) {
+    headers.Authorization = `Bearer ${userAccessToken}`;
+  } else if (apiKey.split('.').length === 3) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
 
   return headers;
 }
 
-export function getSupabaseStatusFromEnv(env: Record<string, string | undefined>): {
+export function getSupabaseStatusFromEnv(
+  env: Record<string, string | undefined>,
+  authenticated = false,
+  userId?: string
+): {
   configured: boolean;
+  authenticated: boolean;
+  userId?: string;
   message: string;
 } {
   const config = resolveSupabaseConfig(env);
   if (!config) {
     return {
       configured: false,
+      authenticated: false,
       message: 'Cloud sync is not configured on the server.',
+    };
+  }
+  if (!authenticated) {
+    return {
+      configured: true,
+      authenticated: false,
+      message: 'Sign in on the Profile tab to enable automatic cloud sync.',
     };
   }
   return {
     configured: true,
-    message: 'Cloud sync is configured on the server.',
+    authenticated: true,
+    userId,
+    message: 'Cloud sync is active for your account.',
   };
 }
 
 export async function pushSnapshotToSupabase(
   env: Record<string, string | undefined>,
-  payload: unknown
+  payload: unknown,
+  auth: SupabaseAuthContext
 ): Promise<SupabaseSyncResult> {
   const config = resolveSupabaseConfig(env);
   if (!config) {
@@ -102,6 +125,14 @@ export async function pushSnapshotToSupabase(
       ok: false,
       code: 'NOT_CONFIGURED',
       message: 'Cloud sync is not configured on the server.',
+    };
+  }
+
+  if (!auth.userId || !VALID_USER_ID_RE.test(auth.userId) || !auth.accessToken) {
+    return {
+      ok: false,
+      code: 'UNAUTHORIZED',
+      message: 'Sign in required to sync workouts.',
     };
   }
 
@@ -119,11 +150,11 @@ export async function pushSnapshotToSupabase(
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: buildSupabaseHeaders(config.apiKey, {
+      headers: buildSupabaseHeaders(config.apiKey, auth.accessToken, {
         Prefer: 'resolution=merge-duplicates,return=minimal',
       }),
       body: JSON.stringify({
-        id: config.snapshotId,
+        id: auth.userId,
         payload,
         updated_at: now,
       }),
@@ -173,7 +204,8 @@ export async function pushSnapshotToSupabase(
 }
 
 export async function pullSnapshotFromSupabase(
-  env: Record<string, string | undefined>
+  env: Record<string, string | undefined>,
+  auth: SupabaseAuthContext
 ): Promise<SupabaseSyncResult> {
   const config = resolveSupabaseConfig(env);
   if (!config) {
@@ -184,14 +216,22 @@ export async function pullSnapshotFromSupabase(
     };
   }
 
+  if (!auth.userId || !VALID_USER_ID_RE.test(auth.userId) || !auth.accessToken) {
+    return {
+      ok: false,
+      code: 'UNAUTHORIZED',
+      message: 'Sign in required to sync workouts.',
+    };
+  }
+
   const endpoint = `${config.url}/rest/v1/workout_snapshots?id=eq.${encodeURIComponent(
-    config.snapshotId
+    auth.userId
   )}&select=payload,updated_at`;
 
   try {
     const res = await fetch(endpoint, {
       method: 'GET',
-      headers: buildSupabaseHeaders(config.apiKey),
+      headers: buildSupabaseHeaders(config.apiKey, auth.accessToken),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
@@ -201,6 +241,13 @@ export async function pullSnapshotFromSupabase(
         status: res.status,
         detail: errText.slice(0, 300),
       });
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          code: 'RLS_BLOCKED',
+          message: 'Cloud sync read was rejected by storage policy.',
+        };
+      }
       return {
         ok: false,
         code: res.status === 404 || errText.includes('PGRST205') ? 'TABLE_MISSING' : 'UPSTREAM_ERROR',

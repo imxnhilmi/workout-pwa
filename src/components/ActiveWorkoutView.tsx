@@ -40,6 +40,7 @@ interface ActiveWorkoutViewProps {
   exercises: Exercise[];
   templates: WorkoutTemplate[];
   sessions?: WorkoutSession[];
+  defaultRestSeconds?: number;
   onDraftSessionNotesChange?: (sessionId: string, nextNotes: string) => void;
   onSessionUpdated: (immediate?: boolean) => Promise<void> | void;
 }
@@ -58,6 +59,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   exercises,
   templates,
   sessions = [],
+  defaultRestSeconds,
   onDraftSessionNotesChange,
   onSessionUpdated,
 }) => {
@@ -68,7 +70,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   }>({ isOpen: false, mode: 'swap' });
 
   const [timerRemaining, setTimerRemaining] = useState<number | null>(null);
-  const [timerTotal, setTimerTotal] = useState<number>(120);
+  const [timerTotal, setTimerTotal] = useState<number>(defaultRestSeconds ?? 120);
   const [timerExerciseName, setTimerExerciseName] = useState<string | undefined>(undefined);
 
   const [sessionNotes, setSessionNotes] = useState<string>(
@@ -106,13 +108,13 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       if (notesTimerRef.current !== null) {
         window.clearTimeout(notesTimerRef.current);
       }
-      // Flush any pending unsaved session note on unmount (e.g., tab switch)
       if (pendingNotesRef.current) {
         const { sessionId, notes } = pendingNotesRef.current;
         pendingNotesRef.current = null;
-        void updateSessionNotes(sessionId, notes)
+        void db.sessions
+          .update(sessionId, { sessionNotes: notes })
           .then(() => onSessionUpdatedRef.current())
-          .catch(() => {});
+          .catch(() => { });
       }
     };
   }, []);
@@ -125,9 +127,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           setStatsMap(map);
         }
       })
-      .catch(() => {
-        // Ignore if database is closed during test teardown
-      });
+      .catch(() => {});
     return () => {
       mounted = false;
     };
@@ -138,7 +138,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     [exercises]
   );
 
-  // Suggest the split performed longest ago so exactly one primary filled CTA leads the launcher
   const suggestedSplitId = useMemo<'upper' | 'lower' | 'arms'>(() => {
     const completed = sessions.filter((s) => s.status === 'completed');
     const latestBySplit: Record<'upper' | 'lower' | 'arms', number> = {
@@ -188,15 +187,15 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     onDraftSessionNotesChange?.(sessionId, capped);
     pendingNotesRef.current = { sessionId, notes: capped };
 
+    void updateSessionNotes(sessionId, capped).catch(() => {});
+
     if (notesTimerRef.current !== null) {
       window.clearTimeout(notesTimerRef.current);
     }
     notesTimerRef.current = window.setTimeout(() => {
       notesTimerRef.current = null;
       pendingNotesRef.current = null;
-      void updateSessionNotes(sessionId, capped)
-        .then(() => onSessionUpdated())
-        .catch(() => {});
+      void onSessionUpdated();
     }, 350);
   };
 
@@ -208,7 +207,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     }
     pendingNotesRef.current = null;
     try {
-      await updateSessionNotes(activeSession.id, sessionNotes);
+      await db.sessions.update(activeSession.id, {
+        sessionNotes: sessionNotes.slice(0, MAX_NOTES_LENGTH),
+      });
       await onSessionUpdated();
     } catch {
       // Ignore if database is closed
@@ -222,7 +223,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       await runSafely(async () => {
         setRecentlyCompleted(null);
         setSessionNotes('');
-        await startSessionFromTemplate(templateId);
+        await startSessionFromTemplate(templateId, defaultRestSeconds);
         await onSessionUpdated();
       });
     } finally {
@@ -360,7 +361,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     }, 2000);
   };
 
-  // Template Launcher when no active workout
   if (!activeSession) {
     const upperTemplate = templates.find((t) => t.id === 'upper');
     const lowerTemplate = templates.find((t) => t.id === 'lower');
@@ -373,57 +373,56 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       subtitle: string;
       exerciseIds: string[];
     }> = [
-      {
-        id: 'upper',
-        title: 'Upper',
-        buttonLabel: 'Start Upper Session',
-        subtitle: 'Chest, back, delts, and triceps',
-        exerciseIds: upperTemplate?.defaultExerciseIds ?? [],
-      },
-      {
-        id: 'lower',
-        title: 'Lower',
-        buttonLabel: 'Start Lower Session',
-        subtitle: 'Leg press, hamstrings, quads, hips, calves, and lower back',
-        exerciseIds: lowerTemplate?.defaultExerciseIds ?? [],
-      },
-      {
-        id: 'arms',
-        title: 'Arms',
-        buttonLabel: 'Start Arms Session',
-        subtitle: 'Triceps, biceps, lateral delts, and forearms',
-        exerciseIds: armsTemplate?.defaultExerciseIds ?? [],
-      },
-    ];
+        {
+          id: 'upper',
+          title: 'Upper',
+          buttonLabel: 'Start Upper Session',
+          subtitle: 'Chest, back, delts, and triceps',
+          exerciseIds: upperTemplate?.defaultExerciseIds ?? [],
+        },
+        {
+          id: 'lower',
+          title: 'Lower',
+          buttonLabel: 'Start Lower Session',
+          subtitle: 'Leg press, hamstrings, quads, hips, calves, and lower back',
+          exerciseIds: lowerTemplate?.defaultExerciseIds ?? [],
+        },
+        {
+          id: 'arms',
+          title: 'Arms',
+          buttonLabel: 'Start Arms Session',
+          subtitle: 'Triceps, biceps, lateral delts, and forearms',
+          exerciseIds: armsTemplate?.defaultExerciseIds ?? [],
+        },
+      ];
 
     return (
       <div className="space-y-6 pb-28">
         {actionError && (
           <div
             role="alert"
-            className="rounded-[10px] border border-[#f43f5e]/40 bg-[#f43f5e]/10 px-4 py-3 text-sm text-[#fda4af]"
+            className="rounded-[10px] border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-sm font-medium text-[#be123c]"
           >
             {actionError}
           </div>
         )}
 
-        {/* Completed Workout Summary Banner */}
         {recentlyCompleted && (
           <section
             aria-label="Completed session summary"
-            className="rounded-[14px] border border-[#22c55e]/35 bg-[#131518] p-5"
+            className="rounded-[14px] border border-[#15803d]/30 bg-white p-5"
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2.5 text-[#4ade80]">
+              <div className="flex items-center gap-2.5 text-[#15803d]">
                 <CheckCircle2 className="h-5 w-5 shrink-0" />
-                <h2 className="text-base font-semibold tracking-[-0.015em] text-[#f4f5f7]">
+                <h2 className="text-base font-semibold tracking-[-0.015em] text-[#18181b]">
                   {recentlyCompleted.title} Saved!
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyText(recentlyCompleted)}
-                className="app-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-[#22c55e] px-4 py-2 text-sm font-semibold text-[#090a0c] hover:bg-[#34d371]"
+                className="app-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-[#15803d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#166534]"
               >
                 {copiedId === recentlyCompleted.id ? (
                   <>
@@ -438,68 +437,66 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                 )}
               </button>
             </div>
-            <pre className="mt-4 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0e1013] p-3.5 font-mono text-[13px] leading-relaxed text-[#d4d8e1] whitespace-pre-wrap">
+            <pre className="mt-4 overflow-x-auto rounded-[10px] border border-[#18181b]/10 bg-[#f4f4f1] p-3.5 font-mono text-[13px] leading-relaxed text-[#18181b] whitespace-pre-wrap">
               {formatSessionAsText(recentlyCompleted)}
             </pre>
           </section>
         )}
 
-        {/* Open Editorial Header */}
         <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] text-[#f4f5f7]">
+            <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em] text-[#18181b]">
               Training splits
             </h1>
-            <p className="mt-1 text-sm text-[#a1a7b3]">
+            <p className="mt-1 text-[15px] text-[#4b5563]">
               Pre-filled with your latest working weights and personal bests.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-[13px] font-mono text-[#a1a7b3]">
+          <div className="flex items-center gap-4 font-mono text-[13px] text-[#57606a]">
             <span>
-              <strong className="font-semibold text-[#22c55e]">{readyToProgressCount}</strong> ready to progress
+              <strong className="font-semibold text-[#15803d]">{readyToProgressCount}</strong> ready to progress
             </span>
-            <span className="text-white/20" aria-hidden="true">/</span>
+            <span className="text-[#18181b]/20" aria-hidden="true">/</span>
             <span>
-              <strong className="font-semibold text-[#f4f5f7]">{completedSessionCount}</strong> logged
+              <strong className="font-semibold text-[#18181b]">{completedSessionCount}</strong> logged
             </span>
           </div>
         </header>
 
-        {/* Unified Neutral Split Cards */}
         <div className="space-y-4">
           {templateCards.map((card) => {
             const isPrimarySuggested = card.id === suggestedSplitId;
             return (
               <section
                 key={card.id}
-                className="app-card-interactive overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#131518]"
+                className="app-card-interactive overflow-hidden rounded-[14px] border border-[#18181b]/10 bg-white"
               >
                 <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2.5">
-                      <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-[#f4f5f7]">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-[#18181b]">
                         {card.title}
                       </h2>
-                      <span className="font-mono text-[13px] text-[#7d8594]">
+                      <span className="font-mono text-[13px] text-[#57606a]">
                         {card.exerciseIds.length} movements
                       </span>
                       {isPrimarySuggested && (
-                        <span className="inline-flex items-center gap-1.5 rounded-md bg-[#22c55e]/12 px-2 py-0.5 text-[13px] font-medium text-[#4ade80]">
+                        <span className="inline-flex items-center rounded-md border border-[#15803d]/25 bg-[#ecfdf5] px-2 py-0.5 text-[13px] font-medium text-[#15803d]">
                           Up next
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-sm text-[#a1a7b3]">{card.subtitle}</p>
+                    <p className="mt-1 text-[14px] text-[#4b5563]">{card.subtitle}</p>
                   </div>
 
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleStartTemplate(card.id)}
-                    className={`app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] px-4 py-2.5 text-sm font-semibold disabled:opacity-60 sm:w-auto ${
+                    className={`app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] px-4 py-2.5 text-[15px] font-semibold disabled:opacity-60 sm:w-auto ${
                       isPrimarySuggested
-                        ? 'bg-[#22c55e] text-[#090a0c] hover:bg-[#34d371]'
-                        : 'border border-white/[0.12] bg-[#1b1e23] text-[#f4f5f7] hover:border-white/[0.24] hover:bg-[#22262c]'
+                        ? 'bg-[#15803d] text-white hover:bg-[#166534]'
+                        : 'border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]'
                     }`}
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
@@ -507,8 +504,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   </button>
                 </div>
 
-                {/* Clean Hairlined Movement Roster */}
-                <div className="border-t border-white/[0.06] bg-[#0e1013]/60 px-5 py-3">
+                <div className="border-t border-[#18181b]/[0.08] bg-[#f7f7f5] px-5 py-3">
                   <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
                     {card.exerciseIds.map((exId, idx) => {
                       const ex = exerciseMap.get(exId);
@@ -518,15 +514,15 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                       return (
                         <li
                           key={exId}
-                          className="flex items-center justify-between gap-3 border-b border-white/[0.05] py-2 text-[13px] last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0"
+                          className="flex items-center justify-between gap-3 border-b border-[#18181b]/[0.07] py-2 text-[14px] last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0"
                         >
-                          <span className="truncate text-[#e2e5ec] tabular-nums">
+                          <span className="truncate text-[#18181b] tabular-nums">
                             {String(idx + 1).padStart(2, '0')}. {ex.name}
                           </span>
-                          <span className="flex shrink-0 items-center gap-1.5 font-mono text-[13px] text-[#a1a7b3]">
+                          <span className="flex shrink-0 items-center gap-1.5 font-mono text-[13px] text-[#57606a]">
                             {stats?.readyToProgress && (
                               <span
-                                className="h-1.5 w-1.5 rounded-full bg-[#22c55e]"
+                                className="h-1.5 w-1.5 rounded-full bg-[#15803d]"
                                 title="Ready to progress"
                               />
                             )}
@@ -541,13 +537,12 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             );
           })}
 
-          {/* Blank / Custom Session Row */}
-          <section className="flex flex-col gap-3 rounded-[14px] border border-white/[0.08] bg-[#131518] p-5 sm:flex-row sm:items-center sm:justify-between">
+          <section className="flex flex-col gap-3 rounded-[14px] border border-[#18181b]/10 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-base font-semibold tracking-[-0.015em] text-[#f4f5f7]">
+              <h2 className="text-base font-semibold tracking-[-0.015em] text-[#18181b]">
                 Custom session
               </h2>
-              <p className="mt-0.5 text-sm text-[#a1a7b3]">
+              <p className="mt-0.5 text-[14px] text-[#4b5563]">
                 Start from a blank slate and add exercises on the floor.
               </p>
             </div>
@@ -555,9 +550,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void handleStartTemplate('custom')}
-              className="app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-4 py-2.5 text-sm font-semibold text-[#f4f5f7] hover:border-white/[0.24] hover:bg-[#22262c] disabled:opacity-60 sm:w-auto"
+              className="app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] border border-[#18181b]/15 bg-white px-4 py-2.5 text-[15px] font-semibold text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1] disabled:opacity-60 sm:w-auto"
             >
-              <Plus className="h-4 w-4 text-[#22c55e]" />
+              <Plus className="h-4 w-4 text-[#15803d]" />
               <span>Start Custom / Blank Session</span>
             </button>
           </section>
@@ -566,7 +561,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     );
   }
 
-  // Active Session View
   const totalSets = activeSession.blocks.reduce((acc, b) => acc + b.sets.length, 0);
   const completedSets = activeSession.blocks.reduce(
     (acc, b) => acc + b.sets.filter((s) => s.completed).length,
@@ -579,34 +573,33 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       {actionError && (
         <div
           role="alert"
-          className="rounded-[10px] border border-[#f43f5e]/40 bg-[#f43f5e]/10 px-4 py-3 text-sm text-[#fda4af]"
+          className="rounded-[10px] border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-sm font-medium text-[#be123c]"
         >
           {actionError}
         </div>
       )}
 
-      {/* Active Session Top Summary */}
-      <section className="overflow-hidden rounded-[14px] border border-white/[0.12] bg-[#131518]">
-        <div className="h-[3px] w-full bg-white/[0.06]">
+      <section className="overflow-hidden rounded-[14px] border border-[#18181b]/12 bg-white">
+        <div className="h-[3px] w-full bg-[#18181b]/[0.08]">
           <div
-            className="h-full bg-[#22c55e] transition-all duration-300"
+            className="h-full bg-[#15803d] transition-all duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>
         <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#22c55e]" aria-hidden="true" />
-              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#f4f5f7]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#15803d]" aria-hidden="true" />
+              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#18181b]">
                 {activeSession.title}
               </h1>
             </div>
-            <p className="mt-1 text-[13px] text-[#a1a7b3]">
+            <p className="mt-1 text-[13px] text-[#57606a]">
               Sets completed:{' '}
-              <span className="font-mono font-semibold text-[#f4f5f7]">
+              <span className="font-mono font-semibold text-[#18181b]">
                 {completedSets}/{totalSets}
               </span>
-              <span className="mx-2 text-white/20">•</span>
+              <span className="mx-2 text-[#18181b]/20">•</span>
               <span className="font-mono">{(activeSession.startedAt ?? '').slice(0, 10)}</span>
             </p>
           </div>
@@ -618,10 +611,14 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               onClick={() => void handleDiscardClick()}
               className={`app-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[10px] border px-3.5 py-2 text-sm font-medium disabled:opacity-60 ${
                 confirmDiscard
-                  ? 'border-[#f43f5e] bg-[#f43f5e]/20 text-[#fda4af]'
-                  : 'border-white/[0.12] bg-[#1b1e23] text-[#a1a7b3] hover:border-[#f43f5e]/40 hover:text-[#fda4af]'
+                  ? 'border-[#be123c] bg-[#fff1f2] text-[#be123c]'
+                  : 'border-[#18181b]/15 bg-white text-[#4b5563] hover:border-[#be123c]/45 hover:text-[#be123c]'
               }`}
-              title={confirmDiscard ? 'Tap again to permanently discard session' : 'Discard active session'}
+              title={
+                confirmDiscard
+                  ? 'Tap again to permanently discard session'
+                  : 'Discard active session'
+              }
             >
               <Trash2 className="h-4 w-4" />
               <span>{confirmDiscard ? 'Confirm Discard?' : 'Discard'}</span>
@@ -631,7 +628,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void handleCompleteWorkout()}
-              className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#22c55e] px-4 py-2 text-sm font-semibold text-[#090a0c] hover:bg-[#34d371] disabled:opacity-60 sm:flex-none"
+              className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#15803d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#166534] disabled:opacity-60 sm:flex-none"
             >
               <CheckCircle2 className="h-4 w-4" />
               <span>Complete Workout</span>
@@ -640,7 +637,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         </div>
       </section>
 
-      {/* Exercise Block Cards */}
       <div className="space-y-4">
         {activeSession.blocks.map((block) => {
           const ex = exerciseMap.get(block.exerciseId);
@@ -662,21 +658,20 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         })}
       </div>
 
-      {/* Add Exercise & Session Notes */}
-      <section className="space-y-4 rounded-[14px] border border-white/[0.08] bg-[#131518] p-4 sm:p-5">
+      <section className="space-y-4 rounded-[14px] border border-[#18181b]/10 bg-white p-4 sm:p-5">
         <button
           type="button"
           onClick={() => setSwapModalState({ isOpen: true, mode: 'add' })}
-          className="app-btn flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[10px] border border-dashed border-white/[0.18] bg-[#0e1013] py-3 text-sm font-semibold text-[#f4f5f7] hover:border-[#22c55e]/50 hover:text-[#4ade80]"
+          className="app-btn flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[10px] border border-dashed border-[#18181b]/25 bg-[#f7f7f5] py-3 text-sm font-semibold text-[#18181b] hover:border-[#15803d] hover:text-[#15803d]"
         >
-          <Plus className="h-4 w-4 text-[#22c55e]" />
+          <Plus className="h-4 w-4 text-[#15803d]" />
           <span>Add Exercise to Session</span>
         </button>
 
         <div>
           <label
             htmlFor="session-notes-input"
-            className="mb-1.5 block text-[13px] font-medium text-[#a1a7b3]"
+            className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
           >
             Session Notes
           </label>
@@ -688,12 +683,11 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             onChange={(e) => handleSessionNotesChange(e.target.value)}
             onBlur={() => void handleSessionNotesBlur()}
             placeholder="Notes on machine availability, cues, or energy levels..."
-            className="w-full rounded-[10px] border border-white/[0.1] bg-[#0e1013] p-3 text-base text-[#f4f5f7] placeholder-[#7d8594] focus:border-[#22c55e] focus:outline-none sm:text-sm"
+            className="w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] p-3 text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none sm:text-sm"
           />
         </div>
       </section>
 
-      {/* Swap / Add Exercise Combobox Modal */}
       <SwapExerciseModal
         isOpen={swapModalState.isOpen}
         mode={swapModalState.mode}
@@ -706,7 +700,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         onSelectExercise={handleSelectSwapOrAdd}
       />
 
-      {/* Floating Auto-Starting Rest Timer Bar */}
       <RestTimerBar
         remainingSeconds={timerRemaining}
         totalSeconds={timerTotal}

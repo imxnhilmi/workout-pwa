@@ -162,18 +162,17 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
 
   return (
     <div
-      className={`fixed bottom-[68px] left-3 right-3 z-40 mx-auto max-w-2xl overflow-hidden rounded-[14px] border shadow-2xl ${
+      className={`fixed bottom-[68px] left-3 right-3 z-40 mx-auto max-w-2xl overflow-hidden rounded-[14px] border shadow-lg ${
         isDone
-          ? 'border-[#22c55e] bg-[#102117] text-[#f4f5f7]'
-          : 'border-white/[0.14] bg-[#131518] text-[#f4f5f7]'
+          ? 'border-[#15803d] bg-[#ecfdf5] text-[#18181b]'
+          : 'border-[#18181b]/15 bg-white text-[#18181b]'
       }`}
       role="region"
       aria-label="Rest Timer"
     >
-      {/* Top Progress Hairline */}
-      <div className="h-[3px] w-full bg-white/[0.08]">
+      <div className="h-[3px] w-full bg-[#18181b]/[0.08]">
         <div
-          className="h-full bg-[#22c55e] transition-all duration-300"
+          className="h-full bg-[#15803d] transition-all duration-300"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -184,25 +183,25 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
             <div
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] ${
                 isDone
-                  ? 'bg-[#22c55e] text-[#090a0c]'
-                  : 'border border-white/[0.08] bg-[#1b1e23] text-[#22c55e]'
+                  ? 'bg-[#15803d] text-white'
+                  : 'border border-[#18181b]/10 bg-[#f7f7f5] text-[#15803d]'
               }`}
             >
               <Timer className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-baseline gap-2">
-                <span className="font-mono text-2xl font-semibold tracking-tight text-[#f4f5f7]">
+                <span className="font-mono text-2xl font-semibold tracking-tight text-[#18181b]">
                   {isDone ? 'REST COMPLETE!' : formattedTime}
                 </span>
                 {!isDone && (
-                  <span className="font-mono text-[13px] text-[#7d8594]">
+                  <span className="font-mono text-[13px] text-[#57606a]">
                     / {totalSeconds}s
                   </span>
                 )}
               </div>
               {exerciseName && (
-                <p className="truncate text-[13px] text-[#a1a7b3]">
+                <p className="truncate text-[13px] text-[#4b5563]">
                   Next: {exerciseName}
                 </p>
               )}
@@ -213,7 +212,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
             <button
               type="button"
               onClick={() => handleAdjustSeconds(-15)}
-              className="app-btn flex min-h-[44px] items-center justify-center rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-2.5 text-[13px] font-medium text-[#e2e5ec] hover:border-white/[0.24]"
+              className="app-btn flex min-h-[44px] items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white px-2.5 text-[13px] font-medium text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
               title="Subtract 15 seconds"
             >
               <Minus className="mr-0.5 h-3.5 w-3.5" />
@@ -222,7 +221,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
             <button
               type="button"
               onClick={() => handleAdjustSeconds(30)}
-              className="app-btn flex min-h-[44px] items-center justify-center rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-2.5 text-[13px] font-medium text-[#e2e5ec] hover:border-white/[0.24]"
+              className="app-btn flex min-h-[44px] items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white px-2.5 text-[13px] font-medium text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
               title="Add 30 seconds"
             >
               <Plus className="mr-0.5 h-3.5 w-3.5" />
@@ -235,7 +234,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
                 lastReportedRemainingRef.current = null;
                 onUpdateRemaining(null);
               }}
-              className="app-btn flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] border border-white/[0.12] bg-[#1b1e23] text-[#a1a7b3] hover:text-[#f4f5f7]"
+              className="app-btn flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#57606a] hover:text-[#18181b]"
               aria-label="Skip rest timer"
               title="Dismiss timer"
             >
@@ -244,10 +243,9 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
           </div>
         </div>
 
-        {/* Presets Row */}
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#18181b]/[0.08] pt-2.5">
           <div className="flex items-center gap-1.5">
-            <span className="text-[13px] font-medium text-[#7d8594]">Presets</span>
+            <span className="text-[13px] font-medium text-[#57606a]">Presets</span>
             {PRESETS.map((preset) => (
               <button
                 key={preset}
@@ -255,8 +253,8 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
                 onClick={() => handleSelectPresetClick(preset)}
                 className={`min-h-[34px] rounded-[6px] px-2.5 py-1 font-mono text-[13px] font-medium transition-colors ${
                   totalSeconds === preset
-                    ? 'bg-[#22c55e]/20 text-[#4ade80]'
-                    : 'bg-[#1b1e23] text-[#a1a7b3] hover:text-[#f4f5f7]'
+                    ? 'bg-[#15803d] text-white'
+                    : 'bg-[#f1f1ee] text-[#4b5563] hover:text-[#18181b]'
                 }`}
               >
                 {preset}s
@@ -266,7 +264,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
           <button
             type="button"
             onClick={() => handleSelectPresetClick(totalSeconds)}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2 text-[13px] font-medium text-[#a1a7b3] hover:text-[#f4f5f7]"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2 text-[13px] font-medium text-[#4b5563] hover:text-[#18181b]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Restart</span>

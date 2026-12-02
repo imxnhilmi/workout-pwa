@@ -220,4 +220,114 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
       expect(screen.getByText(/Start Upper Session/i)).toBeInTheDocument();
     });
   });
+
+  it('supports signing in with email/password on Profile tab, updating user profile, and signing out', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/session') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: true, authenticated: false, user: null, profile: null }),
+        };
+      }
+      if (url === '/api/auth/login') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            authenticated: true,
+            message: 'Signed in.',
+            user: { id: 'user-abc', email: 'lifter@example.com' },
+            profile: {
+              id: 'user-abc',
+              email: 'lifter@example.com',
+              displayName: 'Alex',
+              defaultRestSeconds: 120,
+              bodyweightKg: 75,
+              trainingGoal: 'Strength',
+            },
+          }),
+        };
+      }
+      if (url === '/api/auth/profile' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            profile: {
+              id: 'user-abc',
+              email: 'lifter@example.com',
+              ...body,
+            },
+          }),
+        };
+      }
+      if (url === '/api/auth/logout') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, message: 'Signed out.' }) };
+      }
+      if (url === '/api/supabase/status') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: true, authenticated: true, userId: 'user-abc' }),
+        };
+      }
+      if (url === '/api/supabase/pull') {
+        return { ok: true, status: 200, json: async () => ({ ok: false, code: 'EMPTY' }) };
+      }
+      if (url === '/api/supabase/push') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, syncedAt: '2026-12-02T12:00:00.000Z' }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Profile/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Profile/i }));
+
+    const emailInput = await screen.findByLabelText(/Email address/i);
+    const passwordInput = screen.getByLabelText(/Password/i);
+    fireEvent.change(emailInput, { target: { value: 'lifter@example.com' } });
+    fireEvent.change(passwordInput, { target: { value: 'strongpass123' } });
+
+    const signInButtons = screen.getAllByRole('button', { name: /^Sign in$/i });
+    fireEvent.click(signInButtons[signInButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(screen.getByText('lifter@example.com')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Display name/i)).toHaveValue('Alex');
+    });
+
+    fireEvent.change(screen.getByLabelText(/Display name/i), {
+      target: { value: 'Alex Updated' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save profile/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Profile saved to your account\./i)).toBeInTheDocument();
+    });
+
+    // Two-step sign out
+    fireEvent.click(screen.getByRole('button', { name: /^Sign out$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm sign out\?/i }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Email address/i)).toBeInTheDocument();
+    });
+
+    vi.unstubAllGlobals();
+  });
 });

@@ -8,13 +8,12 @@ import {
   pushAutoSyncNow,
   runAutoSyncCycle,
 } from '../autoSync';
-import { clearSyncAuthToken, exportDatabasePayload } from '../backupService';
+import { exportDatabasePayload } from '../backupService';
 
 describe('Automatic Supabase Sync Engine', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     clearAutoSyncMeta();
-    clearSyncAuthToken();
     await db.delete();
     await db.open();
     await ensureSeeded();
@@ -23,19 +22,16 @@ describe('Automatic Supabase Sync Engine', () => {
   it('automatically pushes local seeded data when Supabase snapshot table is empty', async () => {
     const fetchMock = vi
       .fn()
-      // 1. /api/supabase/status
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ configured: true, message: 'Configured' }),
+        json: async () => ({ configured: true, authenticated: true, message: 'Active' }),
       })
-      // 2. /api/supabase/pull -> EMPTY
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
         json: async () => ({ ok: false, code: 'EMPTY', message: 'No snapshot yet' }),
       })
-      // 3. /api/supabase/push -> success
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -54,7 +50,7 @@ describe('Automatic Supabase Sync Engine', () => {
     expect(hasPendingLocalChanges()).toBe(false);
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/supabase/push',
-      expect.objectContaining({ method: 'POST' })
+      expect.objectContaining({ method: 'POST', credentials: 'same-origin' })
     );
   });
 
@@ -79,7 +75,7 @@ describe('Automatic Supabase Sync Engine', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ configured: true, message: 'Configured' }),
+        json: async () => ({ configured: true, authenticated: true, message: 'Active' }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -109,7 +105,7 @@ describe('Automatic Supabase Sync Engine', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ configured: true, message: 'Configured' }),
+        json: async () => ({ configured: true, authenticated: true, message: 'Active' }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -144,15 +140,12 @@ describe('Automatic Supabase Sync Engine', () => {
 
     const fetchMock = vi
       .fn()
-      // 1. status
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ configured: true, message: 'Configured' }),
+        json: async () => ({ configured: true, authenticated: true, message: 'Active' }),
       })
-      // 2. pull (delayed)
       .mockReturnValueOnce(pullPromise)
-      // 3. push triggered instead of destructive import
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -168,11 +161,9 @@ describe('Automatic Supabase Sync Engine', () => {
     const onPulled = vi.fn();
     const cyclePromise = runAutoSyncCycle(onPulled);
 
-    // Wait a tick for status to resolve and pull to start
     await Promise.resolve();
     await Promise.resolve();
 
-    // User creates a brand-new local exercise while pull is in flight
     await db.exercises.put({
       id: 'in-flight-local-exercise',
       name: 'In-Flight Local Exercise',
@@ -187,7 +178,6 @@ describe('Automatic Supabase Sync Engine', () => {
     });
     markPendingLocalChanges();
 
-    // Now the stale pull finishes
     resolvePull({
       ok: true,
       status: 200,
@@ -201,7 +191,6 @@ describe('Automatic Supabase Sync Engine', () => {
     const status = await cyclePromise;
     expect(status.state).toBe('synced');
     expect(onPulled).not.toHaveBeenCalled();
-    // Local exercise must still exist (not wiped by stale pull)
     const preserved = await db.exercises.get('in-flight-local-exercise');
     expect(preserved?.name).toBe('In-Flight Local Exercise');
   });
@@ -230,7 +219,6 @@ describe('Automatic Supabase Sync Engine', () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // User mutates again mid-push
     markPendingLocalChanges();
 
     resolveFirstPush({
@@ -250,19 +238,20 @@ describe('Automatic Supabase Sync Engine', () => {
     expect(hasPendingLocalChanges()).toBe(false);
   });
 
-  it('transitions to auth-required when server responds 401', async () => {
+  it('stays cleanly in guest mode without pulling when user is not signed in', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce({
-      ok: false,
-      status: 401,
+      ok: true,
+      status: 200,
       json: async () => ({
-        ok: false,
-        code: 'UNAUTHORIZED',
-        message: 'Valid sync passphrase required.',
+        configured: true,
+        authenticated: false,
+        message: 'Sign in on the Profile tab to enable automatic cloud sync.',
       }),
     });
     vi.stubGlobal('fetch', fetchMock);
 
     const status = await runAutoSyncCycle();
-    expect(status.state).toBe('auth-required');
+    expect(status.state).toBe('guest');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

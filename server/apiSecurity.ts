@@ -1,7 +1,8 @@
-import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const MAX_API_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
+export const ACCESS_COOKIE_NAME = 'gymlog_at';
+export const REFRESH_COOKIE_NAME = 'gymlog_rt';
 
 export class PayloadTooLargeError extends Error {
   constructor() {
@@ -19,39 +20,81 @@ export function isProductionRuntime(env: Record<string, string | undefined>): bo
   );
 }
 
-/**
- * Verifies Bearer auth against SYNC_AUTH_TOKEN using constant-time comparison.
- * - Always required when SYNC_AUTH_TOKEN is configured.
- * - Fails CLOSED in production/preview if SYNC_AUTH_TOKEN is missing.
- * - In local non-production dev without SYNC_AUTH_TOKEN configured, allows localhost requests.
- */
-export function verifySyncAuth(
+export function isSecureRequest(
   req: IncomingMessage,
   env: Record<string, string | undefined>
-): { ok: boolean; reason?: 'UNCONFIGURED_AUTH' | 'UNAUTHORIZED' } {
-  const expected = (env.SYNC_AUTH_TOKEN ?? '').trim();
+): boolean {
+  if (isProductionRuntime(env)) return true;
+  const proto = req.headers['x-forwarded-proto'];
+  const protoVal = Array.isArray(proto) ? proto[0] : proto;
+  return protoVal?.split(',')[0]?.trim().toLowerCase() === 'https';
+}
 
-  if (!expected) {
-    if (isProductionRuntime(env)) {
-      return { ok: false, reason: 'UNCONFIGURED_AUTH' };
+export function parseCookies(req: IncomingMessage): Record<string, string> {
+  const header = req.headers.cookie;
+  const raw = Array.isArray(header) ? header.join('; ') : (header ?? '');
+  const cookies: Record<string, string> = {};
+  if (!raw) return cookies;
+
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(val);
+    } catch {
+      cookies[key] = val;
     }
-    return { ok: true };
   }
+  return cookies;
+}
 
+export function getBearerToken(req: IncomingMessage): string | null {
   const header = req.headers.authorization;
   const authValue = Array.isArray(header) ? header[0] : (header ?? '');
-  if (!authValue.startsWith('Bearer ')) {
-    return { ok: false, reason: 'UNAUTHORIZED' };
-  }
+  if (!authValue.startsWith('Bearer ')) return null;
+  const token = authValue.slice('Bearer '.length).trim();
+  return token.length > 0 ? token : null;
+}
 
-  const provided = authValue.slice('Bearer '.length).trim();
-  const a = Buffer.from(provided, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
-    return { ok: false, reason: 'UNAUTHORIZED' };
+function buildCookieString(
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+  secure: boolean
+): string {
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    'Path=/api',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (secure) {
+    parts.push('Secure');
   }
+  return parts.join('; ');
+}
 
-  return { ok: true };
+export function setAuthCookies(
+  res: ServerResponse,
+  accessToken: string,
+  refreshToken: string,
+  secure: boolean
+): void {
+  res.setHeader('Set-Cookie', [
+    buildCookieString(ACCESS_COOKIE_NAME, accessToken, 60 * 60, secure),
+    buildCookieString(REFRESH_COOKIE_NAME, refreshToken, 60 * 60 * 24 * 30, secure),
+  ]);
+}
+
+export function clearAuthCookies(res: ServerResponse, secure: boolean): void {
+  res.setHeader('Set-Cookie', [
+    buildCookieString(ACCESS_COOKIE_NAME, '', 0, secure),
+    buildCookieString(REFRESH_COOKIE_NAME, '', 0, secure),
+  ]);
 }
 
 export function verifySameOrigin(req: IncomingMessage): boolean {

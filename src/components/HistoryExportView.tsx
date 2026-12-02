@@ -90,29 +90,28 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-[10px] border border-[#f43f5e]/40 bg-[#f43f5e]/10 px-4 py-3 text-sm text-[#fda4af]"
+          className="rounded-[10px] border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-sm font-medium text-[#be123c]"
         >
           {errorMessage}
         </div>
       )}
 
-      {/* Open Editorial Header */}
       <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] text-[#f4f5f7]">
+          <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em] text-[#18181b]">
             History &amp; notes
           </h1>
-          <p className="mt-1 text-sm text-[#a1a7b3]">
+          <p className="mt-1 text-[15px] text-[#4b5563]">
             Completed sessions formatted for plain-text notes, including sled totals and L/R reps.
           </p>
         </div>
-        <span className="font-mono text-[13px] text-[#7d8594]">
+        <span className="font-mono text-[13px] text-[#57606a]">
           {completedSessions.length} sessions
         </span>
       </header>
 
       {completedSessions.length === 0 ? (
-        <div className="rounded-[14px] border border-white/[0.08] bg-[#131518] p-10 text-center text-sm text-[#a1a7b3]">
+        <div className="rounded-[14px] border border-[#18181b]/10 bg-white p-10 text-center text-sm text-[#4b5563]">
           No completed workout sessions yet.
         </div>
       ) : (
@@ -130,24 +129,24 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
             return (
               <article
                 key={session.id}
-                className="overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#131518]"
+                className="overflow-hidden rounded-[14px] border border-[#18181b]/10 bg-white"
               >
-                <div className="flex flex-col gap-3 border-b border-white/[0.08] p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="flex flex-col gap-3 border-b border-[#18181b]/10 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <h2 className="text-base font-semibold tracking-[-0.015em] text-[#f4f5f7]">
+                      <h2 className="text-base font-semibold tracking-[-0.015em] text-[#18181b]">
                         {session.title}
                       </h2>
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-[#a1a7b3]">
-                        <Calendar className="h-3.5 w-3.5 text-[#22c55e]" />
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-[#4b5563]">
+                        <Calendar className="h-3.5 w-3.5 text-[#15803d]" />
                         {dateStr}
                       </span>
-                      <span className="font-mono text-[13px] text-[#7d8594]">
+                      <span className="font-mono text-[13px] text-[#57606a]">
                         {session.blocks.length} exercises • {totalWorkingSets} sets
                       </span>
                     </div>
                     {session.sessionNotes && (
-                      <p className="mt-1 text-[13px] text-[#a1a7b3]">
+                      <p className="mt-1 text-[13px] text-[#4b5563]">
                         {session.sessionNotes}
                       </p>
                     )}
@@ -157,16 +156,16 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleCopy(session)}
-                      className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-3.5 py-2 text-[13px] font-semibold text-[#f4f5f7] hover:border-[#22c55e]/50 sm:flex-none"
+                      className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] border border-[#18181b]/15 bg-white px-3.5 py-2 text-[13px] font-semibold text-[#18181b] hover:border-[#15803d] hover:bg-[#f7f7f5] sm:flex-none"
                     >
                       {copiedId === session.id ? (
                         <>
-                          <ClipboardCheck className="h-4 w-4 text-[#22c55e]" />
-                          <span className="text-[#4ade80]">Copied</span>
+                          <ClipboardCheck className="h-4 w-4 text-[#15803d]" />
+                          <span className="text-[#15803d]">Copied</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="h-4 w-4 text-[#22c55e]" />
+                          <Copy className="h-4 w-4 text-[#15803d]" />
                           <span>Copy as Text Log</span>
                         </>
                       )}
@@ -177,8 +176,8 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
                       onClick={() => void handleDeleteClick(session.id)}
                       className={`app-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[10px] border px-3 text-[13px] font-medium ${
                         isConfirming
-                          ? 'border-[#f43f5e] bg-[#f43f5e]/20 text-[#fda4af]'
-                          : 'min-w-[44px] border-white/[0.1] bg-[#0e1013] text-[#7d8594] hover:border-[#f43f5e]/40 hover:text-[#fda4af]'
+                          ? 'border-[#be123c] bg-[#fff1f2] text-[#be123c]'
+                          : 'min-w-[44px] border-[#18181b]/12 bg-[#f7f7f5] text-[#57606a] hover:border-[#be123c]/40 hover:text-[#be123c]'
                       }`}
                       aria-label={
                         isConfirming
@@ -193,7 +192,7 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
                   </div>
                 </div>
 
-                <pre className="overflow-x-auto bg-[#0e1013] p-4 font-mono text-[13px] leading-relaxed text-[#d4d8e1] whitespace-pre-wrap sm:px-5">
+                <pre className="overflow-x-auto bg-[#f7f7f5] p-4 font-mono text-[13px] leading-relaxed text-[#18181b] whitespace-pre-wrap sm:px-5">
                   {plainText}
                 </pre>
               </article>

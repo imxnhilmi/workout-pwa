@@ -173,49 +173,47 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   const resolvedBaseSledKg = block.baseSledKg ?? 0;
 
   return (
-    <article className="overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#131518]">
+    <article className="overflow-hidden rounded-[14px] border border-[#18181b]/10 bg-white">
       {/* Card Header */}
-      <div className="flex flex-col gap-3 border-b border-white/[0.08] p-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+      <div className="flex flex-col gap-3 border-b border-[#18181b]/10 p-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[#f4f5f7]">
+            <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[#18181b]">
               {block.exerciseName}
             </h2>
             {showReadyBadge && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[#22c55e]/35 bg-[#22c55e]/12 px-2 py-0.5 text-[13px] font-medium text-[#4ade80]">
+              <span className="inline-flex items-center gap-1 rounded-md border border-[#15803d]/25 bg-[#ecfdf5] px-2 py-0.5 text-[13px] font-medium text-[#15803d]">
                 <TrendingUp className="h-3.5 w-3.5" />
                 <span>Ready to Progress</span>
               </span>
             )}
             {block.isUnilateral && (
-              <span className="inline-flex items-center rounded-md border border-[#f59e0b]/35 bg-[#f59e0b]/12 px-2 py-0.5 text-[13px] font-medium text-[#fbbf24]">
+              <span className="inline-flex items-center rounded-md border border-[#fde68a] bg-[#fffbeb] px-2 py-0.5 text-[13px] font-medium text-[#b45309]">
                 Start L
               </span>
             )}
           </div>
 
-          {/* Inline PB & Target Metadata */}
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-[#a1a7b3]">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-[#57606a]">
             {historyInfo?.pbSummary ? (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[#e2e5ec]">
-                <Award className="h-3.5 w-3.5 text-[#f59e0b]" />
+              <span className="inline-flex items-center gap-1.5 font-mono text-[#18181b]">
+                <Award className="h-3.5 w-3.5 text-[#b45309]" />
                 <span>PB: {historyInfo.pbSummary}</span>
               </span>
             ) : (
-              <span className="text-[#7d8594]">No prior PB</span>
+              <span>No prior PB</span>
             )}
-            <span className="text-white/20" aria-hidden="true">•</span>
+            <span className="text-[#18181b]/20" aria-hidden="true">•</span>
             <span>Target {block.targetRepMax} reps</span>
             {block.notes && (
               <>
-                <span className="text-white/20" aria-hidden="true">•</span>
-                <span className="text-[#a1a7b3]">{block.notes}</span>
+                <span className="text-[#18181b]/20" aria-hidden="true">•</span>
+                <span className="text-[#4b5563]">{block.notes}</span>
               </>
             )}
           </div>
         </div>
 
-        {/* Action Buttons: Unilateral L/R Toggle & Swap */}
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
@@ -223,8 +221,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
             onClick={() => onToggleUnilateral(block.id, !block.isUnilateral)}
             className={`app-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium ${
               block.isUnilateral
-                ? 'border-[#22c55e]/45 bg-[#22c55e]/14 text-[#4ade80]'
-                : 'border-white/[0.12] bg-[#1b1e23] text-[#d4d8e1] hover:border-white/[0.24]'
+                ? 'border-[#15803d]/35 bg-[#ecfdf5] text-[#15803d]'
+                : 'border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]'
             }`}
             title="Toggle between Bilateral and Unilateral Left/Right rep tracking"
           >
@@ -235,19 +233,19 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
           <button
             type="button"
             onClick={() => onOpenSwap(block)}
-            className="app-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-white/[0.12] bg-[#1b1e23] px-3 py-2 text-[13px] font-medium text-[#f4f5f7] hover:border-white/[0.24]"
+            className="app-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-[#18181b]/15 bg-white px-3 py-2 text-[13px] font-medium text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
           >
-            <ArrowLeftRight className="h-4 w-4 text-[#22c55e]" />
+            <ArrowLeftRight className="h-4 w-4 text-[#15803d]" />
             <span>Swap</span>
           </button>
         </div>
       </div>
 
       {/* Micro-Increment Step Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0e1013]/65 px-4 py-2.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#18181b]/[0.08] bg-[#f7f7f5] px-4 py-2.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[13px] font-medium text-[#7d8594]">Step</span>
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-white/[0.08] bg-[#0b0c0e] p-0.5">
+          <span className="mr-1 text-[13px] font-medium text-[#57606a]">Step</span>
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-[#18181b]/10 bg-white p-0.5">
             {INCREMENT_STEPS.map((inc) => (
               <button
                 key={inc}
@@ -255,8 +253,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                 onClick={() => setStepKg(inc)}
                 className={`min-h-[34px] rounded-[6px] px-2.5 py-1 font-mono text-[13px] font-medium transition-colors ${
                   stepKg === inc
-                    ? 'bg-[#22c55e] text-[#090a0c]'
-                    : 'text-[#a1a7b3] hover:text-[#f4f5f7]'
+                    ? 'bg-[#15803d] text-white'
+                    : 'text-[#4b5563] hover:text-[#18181b]'
                 }`}
               >
                 {inc}kg
@@ -266,19 +264,19 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
         </div>
 
         {block.loadMode === 'plate_per_side' && (
-          <span className="font-mono text-[13px] text-[#4ade80]">
+          <span className="font-mono text-[13px] font-medium text-[#15803d]">
             Base sled {resolvedBaseSledKg} kg
           </span>
         )}
         {block.loadMode === 'assisted_bw' && (
-          <span className="text-[13px] text-[#a1a7b3]">
+          <span className="text-[13px] text-[#57606a]">
             Lower assist = heavier load
           </span>
         )}
       </div>
 
       {/* Hairlined Set Rows */}
-      <div className="divide-y divide-white/[0.06]">
+      <div className="divide-y divide-[#18181b]/[0.08]">
         {block.sets.map((set) => {
           const totalSledWeight =
             block.loadMode === 'plate_per_side'
@@ -295,24 +293,23 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
             <div
               key={set.id}
               className={`relative px-4 py-3.5 transition-colors sm:px-5 ${
-                set.completed ? 'bg-[#22c55e]/[0.05]' : ''
+                set.completed ? 'bg-[#ecfdf5]/60' : ''
               }`}
             >
               {set.completed && (
                 <span
-                  className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#22c55e]"
+                  className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#15803d]"
                   aria-hidden="true"
                 />
               )}
 
-              {/* Set Row Header: Set Number, Effort Tag Strip, Imbalance/Remove */}
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#1b1e23] font-mono text-[13px] font-semibold text-[#e2e5ec]">
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#f1f1ee] font-mono text-[13px] font-semibold text-[#18181b]">
                     {set.setNumber}
                   </span>
 
-                  <div className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-white/[0.06] bg-[#0e1013] p-0.5">
+                  <div className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-[#18181b]/10 bg-[#f7f7f5] p-0.5">
                     {SET_TAG_OPTIONS.map((tagOpt) => (
                       <button
                         key={tagOpt.value}
@@ -321,11 +318,11 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                         className={`min-h-[32px] rounded-[6px] px-2.5 py-1 text-[13px] font-medium transition-colors ${
                           set.tag === tagOpt.value
                             ? tagOpt.value === 'fail'
-                              ? 'bg-[#f43f5e]/20 text-[#fda4af]'
+                              ? 'bg-[#fff1f2] text-[#be123c] ring-1 ring-[#fecdd3]'
                               : tagOpt.value === 'warmup'
-                                ? 'bg-[#f59e0b]/20 text-[#fcd34d]'
-                                : 'bg-[#22c55e]/20 text-[#4ade80]'
-                            : 'text-[#7d8594] hover:text-[#d4d8e1]'
+                                ? 'bg-[#fffbeb] text-[#b45309] ring-1 ring-[#fde68a]'
+                                : 'bg-[#ecfdf5] text-[#15803d] ring-1 ring-[#15803d]/25'
+                            : 'text-[#57606a] hover:text-[#18181b]'
                         }`}
                       >
                         {tagOpt.label}
@@ -336,7 +333,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
 
                 <div className="flex items-center gap-2">
                   {hasImbalance && (
-                    <span className="rounded-md bg-[#f59e0b]/15 px-2 py-0.5 font-mono text-[13px] font-medium text-[#fbbf24]">
+                    <span className="rounded-md border border-[#fde68a] bg-[#fffbeb] px-2 py-0.5 font-mono text-[13px] font-medium text-[#b45309]">
                       {set.repsLeft}L / {set.repsRight}R
                     </span>
                   )}
@@ -344,7 +341,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                     <button
                       type="button"
                       onClick={() => onRemoveSet(block.id, set.id)}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg text-[#7d8594] hover:bg-white/[0.06] hover:text-[#fda4af]"
+                      className="flex h-11 w-11 items-center justify-center rounded-lg text-[#57606a] hover:bg-[#fff1f2] hover:text-[#be123c]"
                       aria-label={`Remove set ${set.setNumber}`}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -353,18 +350,17 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                 </div>
               </div>
 
-              {/* Set Row Controls: Load, Reps (Bilateral or L/R), Complete */}
               <div className="flex flex-wrap items-end justify-between gap-3">
                 {/* Weight Stepper */}
                 <div className="flex flex-col">
-                  <span className="mb-1.5 text-[13px] font-medium text-[#a1a7b3]">
+                  <span className="mb-1.5 text-[13px] font-medium text-[#4b5563]">
                     Load ({weightUnitLabel})
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => adjustWeight(set, -stepKg)}
-                      className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#e2e5ec] hover:border-white/[0.22]"
+                      className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
                       aria-label="Decrease weight"
                     >
                       <Minus className="h-4 w-4" />
@@ -380,42 +376,42 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                         handleNumericInputChange(set.id, 'weightKg', e.target.value, true)
                       }
                       onBlur={() => handleNumericInputBlur(set.id, 'weightKg')}
-                      className="h-11 w-20 rounded-[10px] border border-white/[0.1] bg-[#0e1013] text-center font-mono text-base font-semibold text-[#f4f5f7] focus:border-[#22c55e] focus:outline-none"
+                      className="h-11 w-20 rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-center font-mono text-base font-semibold text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
                       aria-label={`Set ${set.setNumber} weight`}
                     />
                     <button
                       type="button"
                       onClick={() => adjustWeight(set, stepKg)}
-                      className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#e2e5ec] hover:border-white/[0.22]"
+                      className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
                       aria-label="Increase weight"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
                   </div>
                   {totalSledWeight !== undefined && (
-                    <span className="mt-1.5 font-mono text-[13px] font-medium text-[#4ade80]">
+                    <span className="mt-1.5 font-mono text-[13px] font-medium text-[#15803d]">
                       = {totalSledWeight} kg total (incl. {resolvedBaseSledKg} kg sled)
                     </span>
                   )}
                   {block.loadMode === 'assisted_bw' && (
-                    <span className="mt-1.5 font-mono text-[13px] text-[#a1a7b3]">
+                    <span className="mt-1.5 font-mono text-[13px] text-[#57606a]">
                       BW - {set.weightKg} kg
                     </span>
                   )}
                 </div>
 
-                {/* Reps Stepper(s): Unilateral L/R vs Bilateral */}
+                {/* Reps Stepper(s) */}
                 {block.isUnilateral ? (
                   <div className="flex flex-wrap items-end gap-3">
                     <div className="flex flex-col">
-                      <span className="mb-1.5 text-[13px] font-medium text-[#fbbf24]">
+                      <span className="mb-1.5 text-[13px] font-medium text-[#b45309]">
                         L Reps
                       </span>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => adjustReps(set, 'repsLeft', -1)}
-                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#e2e5ec] hover:border-white/[0.22]"
+                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
                           aria-label="Decrease Left Reps"
                         >
                           <Minus className="h-3.5 w-3.5" />
@@ -434,13 +430,13 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                             handleNumericInputChange(set.id, 'repsLeft', e.target.value, false)
                           }
                           onBlur={() => handleNumericInputBlur(set.id, 'repsLeft')}
-                          className="h-11 w-14 rounded-[10px] border border-white/[0.1] bg-[#0e1013] text-center font-mono text-base font-semibold text-[#f4f5f7] focus:border-[#22c55e] focus:outline-none"
+                          className="h-11 w-14 rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-center font-mono text-base font-semibold text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
                           aria-label={`Set ${set.setNumber} Left Reps`}
                         />
                         <button
                           type="button"
                           onClick={() => adjustReps(set, 'repsLeft', 1)}
-                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#e2e5ec] hover:border-white/[0.22]"
+                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
                           aria-label="Increase Left Reps"
                         >
                           <Plus className="h-3.5 w-3.5" />
@@ -449,14 +445,14 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                     </div>
 
                     <div className="flex flex-col">
-                      <span className="mb-1.5 text-[13px] font-medium text-[#4ade80]">
+                      <span className="mb-1.5 text-[13px] font-medium text-[#15803d]">
                         R Reps
                       </span>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => adjustReps(set, 'repsRight', -1)}
-                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#e2e5ec] hover:border-white/[0.22]"
+                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
                           aria-label="Decrease Right Reps"
                         >
                           <Minus className="h-3.5 w-3.5" />
@@ -475,13 +471,13 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                             handleNumericInputChange(set.id, 'repsRight', e.target.value, false)
                           }
                           onBlur={() => handleNumericInputBlur(set.id, 'repsRight')}
-                          className="h-11 w-14 rounded-[10px] border border-white/[0.1] bg-[#0e1013] text-center font-mono text-base font-semibold text-[#f4f5f7] focus:border-[#22c55e] focus:outline-none"
+                          className="h-11 w-14 rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-center font-mono text-base font-semibold text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
                           aria-label={`Set ${set.setNumber} Right Reps`}
                         />
                         <button
                           type="button"
                           onClick={() => adjustReps(set, 'repsRight', 1)}
-                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#e2e5ec] hover:border-white/[0.22]"
+                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
                           aria-label="Increase Right Reps"
                         >
                           <Plus className="h-3.5 w-3.5" />
@@ -491,14 +487,14 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                   </div>
                 ) : (
                   <div className="flex flex-col">
-                    <span className="mb-1.5 text-[13px] font-medium text-[#a1a7b3]">
+                    <span className="mb-1.5 text-[13px] font-medium text-[#4b5563]">
                       Reps
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => adjustReps(set, 'reps', -1)}
-                        className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#e2e5ec] hover:border-white/[0.22]"
+                        className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
                         aria-label="Decrease Reps"
                       >
                         <Minus className="h-4 w-4" />
@@ -517,13 +513,13 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                           handleNumericInputChange(set.id, 'reps', e.target.value, false)
                         }
                         onBlur={() => handleNumericInputBlur(set.id, 'reps')}
-                        className="h-11 w-16 rounded-[10px] border border-white/[0.1] bg-[#0e1013] text-center font-mono text-base font-semibold text-[#f4f5f7] focus:border-[#22c55e] focus:outline-none"
+                        className="h-11 w-16 rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-center font-mono text-base font-semibold text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
                         aria-label={`Set ${set.setNumber} Reps`}
                       />
                       <button
                         type="button"
                         onClick={() => adjustReps(set, 'reps', 1)}
-                        className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#1b1e23] text-[#e2e5ec] hover:border-white/[0.22]"
+                        className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
                         aria-label="Increase Reps"
                       >
                         <Plus className="h-4 w-4" />
@@ -534,7 +530,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
 
                 {/* Complete Set Button */}
                 <div className="flex flex-col items-end">
-                  <span className="mb-1.5 text-[13px] font-medium text-[#a1a7b3]">
+                  <span className="mb-1.5 text-[13px] font-medium text-[#4b5563]">
                     Done
                   </span>
                   <button
@@ -542,8 +538,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                     onClick={() => handleToggleCompleted(set)}
                     className={`app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border font-semibold ${
                       set.completed
-                        ? 'border-[#22c55e] bg-[#22c55e] text-[#090a0c]'
-                        : 'border-white/[0.12] bg-[#1b1e23] text-[#a1a7b3] hover:border-white/[0.24] hover:text-[#f4f5f7]'
+                        ? 'border-[#15803d] bg-[#15803d] text-white'
+                        : 'border-[#18181b]/15 bg-white text-[#57606a] hover:border-[#15803d] hover:text-[#15803d]'
                     }`}
                     aria-label={`Complete set ${set.setNumber}`}
                   >
@@ -561,17 +557,17 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
       </div>
 
       {/* Card Footer */}
-      <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#0e1013]/45 px-4 py-2.5 sm:px-5">
+      <div className="flex items-center justify-between border-t border-[#18181b]/[0.08] bg-[#f7f7f5] px-4 py-2.5 sm:px-5">
         <button
           type="button"
           onClick={() => onAddSet(block.id)}
-          className="app-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-white/[0.1] bg-[#1b1e23] px-3.5 py-2 text-[13px] font-medium text-[#f4f5f7] hover:border-white/[0.22]"
+          className="app-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-[#18181b]/15 bg-white px-3.5 py-2 text-[13px] font-medium text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
         >
-          <Plus className="h-4 w-4 text-[#22c55e]" />
+          <Plus className="h-4 w-4 text-[#15803d]" />
           <span>Add Set</span>
         </button>
 
-        <span className="font-mono text-[13px] text-[#7d8594]">
+        <span className="font-mono text-[13px] text-[#57606a]">
           Rest {block.restSeconds}s
         </span>
       </div>

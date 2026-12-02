@@ -1,5 +1,4 @@
 import {
-  buildSyncApiHeaders,
   getSupabaseServerStatus,
   importDatabasePayload,
   safeParseJson,
@@ -13,7 +12,7 @@ export type AutoSyncState =
   | 'pending'
   | 'offline'
   | 'local-only'
-  | 'auth-required';
+  | 'guest';
 
 export interface AutoSyncStatus {
   state: AutoSyncState;
@@ -98,7 +97,8 @@ async function fetchRemoteSnapshotRaw(): Promise<{
   try {
     const response = await fetch('/api/supabase/pull', {
       method: 'POST',
-      headers: buildSyncApiHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
     });
     const data = await safeParseJson<{
       ok?: boolean;
@@ -112,7 +112,7 @@ async function fetchRemoteSnapshotRaw(): Promise<{
       return {
         ok: false,
         code: 'UNAUTHORIZED',
-        message: data?.message ?? 'Sync passphrase required.',
+        message: data?.message ?? 'Sign in required to sync.',
       };
     }
 
@@ -176,7 +176,7 @@ async function executePushAutoSyncNow(): Promise<AutoSyncStatus> {
 
   if (res.code === 'UNAUTHORIZED') {
     return {
-      state: 'auth-required',
+      state: 'guest',
       lastSyncedAt: meta.lastSyncedAt,
       detail: res.message,
     };
@@ -206,19 +206,20 @@ async function executeAutoSyncCycle(
 
   const serverStatus = await getSupabaseServerStatus();
   if (!serverStatus.configured) {
-    if (serverStatus.reason === 'unauthorized') {
-      return {
-        state: 'auth-required',
-        lastSyncedAt: meta.lastSyncedAt,
-        detail: serverStatus.message,
-      };
-    }
     return {
       state: meta.hasPendingLocalChanges
         ? 'pending'
         : serverStatus.reason === 'offline'
           ? 'offline'
           : 'local-only',
+      lastSyncedAt: meta.lastSyncedAt,
+      detail: serverStatus.message,
+    };
+  }
+
+  if (!serverStatus.authenticated) {
+    return {
+      state: 'guest',
       lastSyncedAt: meta.lastSyncedAt,
       detail: serverStatus.message,
     };
@@ -234,12 +235,11 @@ async function executeAutoSyncCycle(
   if (!remote.ok) {
     if (remote.code === 'UNAUTHORIZED') {
       return {
-        state: 'auth-required',
+        state: 'guest',
         lastSyncedAt: meta.lastSyncedAt,
         detail: remote.message,
       };
     }
-    // First time connecting an empty Supabase table -> seed cloud from local DB
     if (remote.code === 'EMPTY') {
       return executePushAutoSyncNow();
     }
@@ -267,7 +267,6 @@ async function executeAutoSyncCycle(
         ? remote.payload
         : JSON.stringify(remote.payload);
 
-    // Final check immediately before destructive IndexedDB import
     if (localMutationRevision !== startRevision || hasPendingLocalChanges()) {
       return executePushAutoSyncNow();
     }
@@ -303,9 +302,6 @@ async function executeAutoSyncCycle(
   };
 }
 
-/**
- * Single-flight sync cycle on app launch, focus, or reconnect.
- */
 export function runAutoSyncCycle(
   onDataPulled?: () => Promise<void> | void
 ): Promise<AutoSyncStatus> {
@@ -319,9 +315,6 @@ export function runAutoSyncCycle(
   return job;
 }
 
-/**
- * Single-flight push of current IndexedDB snapshot to Supabase.
- */
 export function pushAutoSyncNow(): Promise<AutoSyncStatus> {
   if (inFlightSync) {
     return inFlightSync.then(() => pushAutoSyncNow());

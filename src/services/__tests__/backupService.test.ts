@@ -1,13 +1,21 @@
 import 'fake-indexeddb/auto';
 import { Readable } from 'node:stream';
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ACCESS_COOKIE_NAME,
   PayloadTooLargeError,
+  REFRESH_COOKIE_NAME,
+  clearAuthCookies,
+  parseCookies,
   readBoundedJsonBody,
+  setAuthCookies,
   verifySameOrigin,
-  verifySyncAuth,
 } from '../../../server/apiSecurity';
+import {
+  validateEmailAndPassword,
+  validateProfileInput,
+} from '../../../server/supabaseAuth';
 import {
   getSupabaseStatusFromEnv,
   pushSnapshotToSupabase,
@@ -15,19 +23,16 @@ import {
 } from '../../../server/supabaseSync';
 import { db, ensureSeeded } from '../../db/database';
 import {
-  clearSyncAuthToken,
   exportDatabasePayload,
   getSupabaseServerStatus,
   importDatabasePayload,
-  setSyncAuthToken,
   shareOrDownloadBackupFile,
   syncWithSupabaseServer,
 } from '../backupService';
 
-describe('Backup, Restore & Server Security', () => {
+describe('Backup, Restore, Auth & Server Security', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
-    clearSyncAuthToken();
     await db.delete();
     await db.open();
     await ensureSeeded();
@@ -58,7 +63,6 @@ describe('Backup, Restore & Server Security', () => {
     await expect(importDatabasePayload('{"invalid":true}')).rejects.toThrow(/Invalid backup format/);
     await expect(importDatabasePayload('not-json')).rejects.toThrow(/Invalid backup format/);
 
-    // Session missing startedAt / status and block missing sets
     const corruptedSessionPayload = JSON.stringify({
       version: 1,
       exercises: [
@@ -81,7 +85,6 @@ describe('Backup, Restore & Server Security', () => {
       /Invalid backup format/
     );
 
-    // Prototype pollution key in exercise ID
     const protoPayload = JSON.stringify({
       version: 1,
       exercises: [
@@ -170,25 +173,28 @@ describe('Backup, Restore & Server Security', () => {
     expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:workout-backup');
   });
 
-  it('sends Bearer auth token on Supabase requests and surfaces 401 unauthorized cleanly', async () => {
-    setSyncAuthToken('my-strong-passphrase');
-
+  it('sends same-origin credentials on Supabase requests and surfaces guest/authenticated status cleanly', async () => {
     const payload = await exportDatabasePayload();
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
-        ok: false,
-        status: 401,
+        ok: true,
+        status: 200,
         json: async () => ({
-          ok: false,
-          code: 'UNAUTHORIZED',
-          message: 'Valid sync passphrase required.',
+          configured: true,
+          authenticated: false,
+          message: 'Sign in on the Profile tab to enable automatic cloud sync.',
         }),
       })
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ configured: true, message: 'Cloud sync is configured on the server.' }),
+        json: async () => ({
+          configured: true,
+          authenticated: true,
+          userId: 'user-123',
+          message: 'Cloud sync is active for your account.',
+        }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -211,17 +217,16 @@ describe('Backup, Restore & Server Security', () => {
       });
     vi.stubGlobal('fetch', fetchMock);
 
-    const unauthorized = await getSupabaseServerStatus();
-    expect(unauthorized.configured).toBe(false);
-    expect(unauthorized.reason).toBe('unauthorized');
+    const guestStatus = await getSupabaseServerStatus();
+    expect(guestStatus.configured).toBe(true);
+    expect(guestStatus.authenticated).toBe(false);
 
-    const status = await getSupabaseServerStatus();
-    expect(status.configured).toBe(true);
+    const authedStatus = await getSupabaseServerStatus();
+    expect(authedStatus.configured).toBe(true);
+    expect(authedStatus.authenticated).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/supabase/status',
-      expect.objectContaining({
-        headers: expect.objectContaining({ Authorization: 'Bearer my-strong-passphrase' }),
-      })
+      expect.objectContaining({ credentials: 'same-origin' })
     );
 
     const pushRes = await syncWithSupabaseServer('push');
@@ -233,28 +238,30 @@ describe('Backup, Restore & Server Security', () => {
     expect(await db.exercises.count()).toBe(payload.exercises.length);
   });
 
-  it('enforces fail-closed auth in production, same-origin checks, and bounded request bodies', async () => {
+  it('sets HttpOnly Secure auth cookies, parses cookies, checks same-origin, and bounds request bodies', async () => {
     const fakeReq = (headers: Record<string, string>) => ({ headers } as IncomingMessage);
 
-    // Fail closed in production when SYNC_AUTH_TOKEN is missing
-    expect(verifySyncAuth(fakeReq({}), { NODE_ENV: 'production' })).toEqual({
-      ok: false,
-      reason: 'UNCONFIGURED_AUTH',
-    });
+    // Cookie round-trip and flags
+    const setHeaderMock = vi.fn();
+    const fakeRes = { setHeader: setHeaderMock } as unknown as ServerResponse;
+    setAuthCookies(fakeRes, 'access.jwt.token', 'refresh-token-123', true);
+    const cookieHeaders = setHeaderMock.mock.calls[0][1] as string[];
+    expect(cookieHeaders).toHaveLength(2);
+    expect(cookieHeaders[0]).toContain(`${ACCESS_COOKIE_NAME}=`);
+    expect(cookieHeaders[0]).toContain('HttpOnly');
+    expect(cookieHeaders[0]).toContain('SameSite=Lax');
+    expect(cookieHeaders[0]).toContain('Secure');
+    expect(cookieHeaders[1]).toContain(`${REFRESH_COOKIE_NAME}=`);
 
-    // Reject missing/wrong token when configured
-    expect(
-      verifySyncAuth(fakeReq({ authorization: 'Bearer wrong' }), {
-        SYNC_AUTH_TOKEN: 'correct-token',
-      })
-    ).toEqual({ ok: false, reason: 'UNAUTHORIZED' });
+    const parsed = parseCookies(
+      fakeReq({ cookie: `${ACCESS_COOKIE_NAME}=abc; ${REFRESH_COOKIE_NAME}=xyz` })
+    );
+    expect(parsed[ACCESS_COOKIE_NAME]).toBe('abc');
+    expect(parsed[REFRESH_COOKIE_NAME]).toBe('xyz');
 
-    // Accept matching token
-    expect(
-      verifySyncAuth(fakeReq({ authorization: 'Bearer correct-token' }), {
-        SYNC_AUTH_TOKEN: 'correct-token',
-      })
-    ).toEqual({ ok: true });
+    clearAuthCookies(fakeRes, true);
+    const clearedHeaders = setHeaderMock.mock.calls[1][1] as string[];
+    expect(clearedHeaders[0]).toContain('Max-Age=0');
 
     // Same-origin verification
     expect(
@@ -271,7 +278,40 @@ describe('Backup, Restore & Server Security', () => {
     );
   });
 
-  it('validates Supabase URL/snapshotId and rejects invalid payloads without leaking secrets', async () => {
+  it('validates email/password, profile bounds, Supabase URL, and per-user auth context', async () => {
+    expect(validateEmailAndPassword('not-an-email', 'password123').ok).toBe(false);
+    expect(validateEmailAndPassword('user@example.com', 'short').ok).toBe(false);
+    expect(validateEmailAndPassword('User@Example.com', 'validPass123')).toEqual({
+      ok: true,
+      email: 'user@example.com',
+      password: 'validPass123',
+    });
+
+    expect(
+      validateProfileInput({
+        displayName: 'Alex',
+        defaultRestSeconds: 15,
+        bodyweightKg: 75,
+        trainingGoal: 'Strength',
+      }).ok
+    ).toBe(false);
+    expect(
+      validateProfileInput({
+        displayName: 'Alex',
+        defaultRestSeconds: 120,
+        bodyweightKg: 74.5,
+        trainingGoal: 'Hypertrophy',
+      })
+    ).toEqual({
+      ok: true,
+      value: {
+        displayName: 'Alex',
+        defaultRestSeconds: 120,
+        bodyweightKg: 74.5,
+        trainingGoal: 'Hypertrophy',
+      },
+    });
+
     expect(
       resolveSupabaseConfig({
         SUPABASE_URL: 'http://169.254.169.254',
@@ -279,24 +319,30 @@ describe('Backup, Restore & Server Security', () => {
       })
     ).toBeNull();
 
-    expect(
-      resolveSupabaseConfig({
+    const statusActive = getSupabaseStatusFromEnv(
+      {
         SUPABASE_URL: 'https://example.supabase.co',
-        SUPABASE_API_KEY: 'key',
-        SUPABASE_SNAPSHOT_ID: 'bad/id?foo=1',
-      })
-    ).toBeNull();
-
-    const statusActive = getSupabaseStatusFromEnv({
-      SUPABASE_URL: 'https://example.supabase.co',
-      SUPABASE_API_KEY: 'sb_secret_super_private',
-    });
+        SUPABASE_API_KEY: 'sb_publishable_test_value',
+      },
+      true,
+      'user-123'
+    );
     expect(statusActive.configured).toBe(true);
-    expect(statusActive.message).not.toContain('sb_secret_super_private');
+    expect(statusActive.authenticated).toBe(true);
+    expect(statusActive.message).not.toContain('sb_publishable_test_value');
+
+    const unauthPush = await pushSnapshotToSupabase(
+      { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_API_KEY: 'sb_publishable_test' },
+      { version: 1, exercises: [], sessions: [] },
+      { userId: '', accessToken: '' }
+    );
+    expect(unauthPush.ok).toBe(false);
+    expect(unauthPush.code).toBe('UNAUTHORIZED');
 
     const badPush = await pushSnapshotToSupabase(
-      { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_API_KEY: 'sb_secret_test' },
-      { bad: true }
+      { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_API_KEY: 'sb_publishable_test' },
+      { bad: true },
+      { userId: 'user-123', accessToken: 'valid.jwt.token' }
     );
     expect(badPush.ok).toBe(false);
     expect(badPush.code).toBe('INVALID_PAYLOAD');

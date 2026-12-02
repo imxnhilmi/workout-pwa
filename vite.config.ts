@@ -22,8 +22,8 @@ export default defineConfig({
         name: 'GymLog — Progressive Overload Tracker',
         short_name: 'GymLog',
         description: 'Offline-first progressive overload gym workout tracker',
-        theme_color: '#0b0c0e',
-        background_color: '#0b0c0e',
+        theme_color: '#f7f7f5',
+        background_color: '#f7f7f5',
         display: 'standalone',
         orientation: 'portrait',
         icons: [

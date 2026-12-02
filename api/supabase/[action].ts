@@ -4,8 +4,8 @@ import {
   readBoundedJsonBody,
   setApiSecurityHeaders,
   verifySameOrigin,
-  verifySyncAuth,
 } from '../../server/apiSecurity.js';
+import { resolveSessionFromRequest } from '../../server/supabaseAuth.js';
 import {
   getSupabaseStatusFromEnv,
   pullSnapshotFromSupabase,
@@ -43,6 +43,8 @@ function mapSyncResultStatus(result: SupabaseSyncResult): number {
   switch (result.code) {
     case 'EMPTY':
       return 200;
+    case 'UNAUTHORIZED':
+      return 401;
     case 'NOT_CONFIGURED':
       return 503;
     case 'INVALID_PAYLOAD':
@@ -77,10 +79,9 @@ export default async function handler(
     return;
   }
 
-  // If Supabase itself is not configured, report unconfigured cleanly without prompting for auth
   if (!resolveSupabaseConfig(process.env)) {
     if (req.method === 'GET' && action === 'status') {
-      respond(res, 200, getSupabaseStatusFromEnv(process.env));
+      respond(res, 200, getSupabaseStatusFromEnv(process.env, false));
       return;
     }
     respond(res, 503, {
@@ -91,28 +92,27 @@ export default async function handler(
     return;
   }
 
-  const auth = verifySyncAuth(req, process.env);
-  if (!auth.ok) {
-    if (auth.reason === 'UNCONFIGURED_AUTH') {
-      respond(res, 503, {
-        ok: false,
-        code: 'AUTH_NOT_CONFIGURED',
-        message: 'Cloud sync authentication is not configured on the server.',
-      });
-      return;
-    }
+  const session = await resolveSessionFromRequest(req, res, process.env);
+
+  if (req.method === 'GET' && action === 'status') {
+    respond(
+      res,
+      200,
+      getSupabaseStatusFromEnv(process.env, Boolean(session), session?.user.id)
+    );
+    return;
+  }
+
+  if (!session) {
     respond(res, 401, {
       ok: false,
       code: 'UNAUTHORIZED',
-      message: 'Valid sync passphrase required.',
+      message: 'Sign in required to sync workouts.',
     });
     return;
   }
 
-  if (req.method === 'GET' && action === 'status') {
-    respond(res, 200, getSupabaseStatusFromEnv(process.env));
-    return;
-  }
+  const authCtx = { userId: session.user.id, accessToken: session.accessToken };
 
   if (req.method === 'POST' && action === 'push') {
     const contentType = req.headers['content-type'] ?? '';
@@ -135,7 +135,7 @@ export default async function handler(
         });
         return;
       }
-      const result = await pushSnapshotToSupabase(process.env, body.payload);
+      const result = await pushSnapshotToSupabase(process.env, body.payload, authCtx);
       respond(res, mapSyncResultStatus(result), result);
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
@@ -152,7 +152,7 @@ export default async function handler(
   }
 
   if (req.method === 'POST' && action === 'pull') {
-    const result = await pullSnapshotFromSupabase(process.env);
+    const result = await pullSnapshotFromSupabase(process.env, authCtx);
     respond(res, mapSyncResultStatus(result), result);
     return;
   }
