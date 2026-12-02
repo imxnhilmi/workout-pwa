@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { INITIAL_EXERCISES } from '../../db/seedData';
 import type { WorkoutSession } from '../../types/workout';
-import { computeMuscleRecovery, computeWeeklyWorkoutSummary } from '../workoutMetrics';
+import {
+  buildWorkoutCalendarMonth,
+  computeMuscleRecovery,
+  computeWeeklyWorkoutSummary,
+} from '../workoutMetrics';
 
 function makeCompletedSession(
   id: string,
@@ -125,5 +129,33 @@ describe('workoutMetrics', () => {
     expect(arms.recoveryPct).toBe(100);
     expect(arms.status).toBe('ready');
     expect(arms.statusLabel).toBe('Ready');
+  });
+
+  it('builds a Monday-first calendar month with marked workout dates and counts', () => {
+    const now = new Date(2026, 11, 2, 12, 0, 0); // Wed Dec 2, 2026
+    const dec1 = new Date(2026, 11, 1, 9, 0, 0).toISOString();
+    const dec2a = new Date(2026, 11, 2, 8, 0, 0).toISOString();
+    const dec2b = new Date(2026, 11, 2, 18, 0, 0).toISOString();
+    const nov30 = new Date(2026, 10, 30, 10, 0, 0).toISOString();
+
+    const sessions: WorkoutSession[] = [
+      makeCompletedSession('s-dec1', 'upper', 'incline-db-chest-press', dec1, 3),
+      makeCompletedSession('s-dec2a', 'lower', 'free-weight-45-leg-press', dec2a, 3),
+      makeCompletedSession('s-dec2b', 'arms', 'cable-hammer-curls', dec2b, 2),
+      makeCompletedSession('s-nov30', 'upper', 'incline-db-chest-press', nov30, 3),
+    ];
+
+    const dec = buildWorkoutCalendarMonth(sessions, 2026, 11, now);
+    expect(dec.monthLabel).toBe('December 2026');
+    // Dec 1, 2026 is a Tuesday -> 1 leading empty cell (Monday)
+    expect(dec.leadingEmptyCells).toBe(1);
+    expect(dec.days).toHaveLength(31);
+    expect(dec.markedDaysCount).toBe(2);
+    expect(dec.totalSessionsInMonth).toBe(3);
+
+    expect(dec.days[0].sessions).toHaveLength(1); // Dec 1
+    expect(dec.days[1].sessions).toHaveLength(2); // Dec 2
+    expect(dec.days[1].isToday).toBe(true);
+    expect(dec.days[2].sessions).toHaveLength(0); // Dec 3
   });
 });

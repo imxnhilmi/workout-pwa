@@ -194,3 +194,100 @@ export function computeMuscleRecovery(
     };
   });
 }
+
+export interface WorkoutCalendarDay {
+  dateKey: string;
+  day: number;
+  isToday: boolean;
+  sessions: WorkoutSession[];
+}
+
+export interface WorkoutCalendarMonth {
+  year: number;
+  monthIndex: number; // 0..11
+  monthLabel: string;
+  leadingEmptyCells: number; // Monday-first offset (0..6)
+  days: WorkoutCalendarDay[];
+  markedDaysCount: number;
+  totalSessionsInMonth: number;
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+export function toLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function buildWorkoutCalendarMonth(
+  sessions: WorkoutSession[],
+  year: number,
+  monthIndex: number,
+  now: Date = new Date()
+): WorkoutCalendarMonth {
+  const normalized = new Date(year, monthIndex, 1);
+  const resolvedYear = normalized.getFullYear();
+  const resolvedMonth = normalized.getMonth();
+  const daysInMonth = new Date(resolvedYear, resolvedMonth + 1, 0).getDate();
+  const firstDayOfWeek = normalized.getDay(); // 0=Sun..6=Sat
+  const leadingEmptyCells = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
+  const todayKey = toLocalDateKey(now);
+
+  const byDate = new Map<string, WorkoutSession[]>();
+  for (const session of sessions) {
+    if (session.status !== 'completed') continue;
+    const iso = session.completedAt ?? session.startedAt;
+    if (!iso) continue;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) continue;
+    if (d.getFullYear() !== resolvedYear || d.getMonth() !== resolvedMonth) continue;
+    const key = toLocalDateKey(d);
+    const list = byDate.get(key) ?? [];
+    list.push(session);
+    byDate.set(key, list);
+  }
+
+  let markedDaysCount = 0;
+  let totalSessionsInMonth = 0;
+  const days: WorkoutCalendarDay[] = [];
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateKey = `${resolvedYear}-${String(resolvedMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const daySessions = byDate.get(dateKey) ?? [];
+    if (daySessions.length > 0) {
+      markedDaysCount += 1;
+      totalSessionsInMonth += daySessions.length;
+    }
+    days.push({
+      dateKey,
+      day,
+      isToday: dateKey === todayKey,
+      sessions: daySessions,
+    });
+  }
+
+  return {
+    year: resolvedYear,
+    monthIndex: resolvedMonth,
+    monthLabel: `${MONTH_NAMES[resolvedMonth]} ${resolvedYear}`,
+    leadingEmptyCells,
+    days,
+    markedDaysCount,
+    totalSessionsInMonth,
+  };
+}

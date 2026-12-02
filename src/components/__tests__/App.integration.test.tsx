@@ -310,6 +310,7 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Profile/i }));
 
     const emailInput = await screen.findByLabelText(/Email address/i);
+    expect(screen.getByRole('region', { name: /Workout Calendar/i })).toBeInTheDocument();
     const passwordInput = screen.getByLabelText(/Password/i);
     fireEvent.change(emailInput, { target: { value: 'lifter@example.com' } });
     fireEvent.change(passwordInput, { target: { value: 'strongpass123' } });
