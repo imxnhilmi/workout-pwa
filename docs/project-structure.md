@@ -40,6 +40,7 @@ workout-app/
 | `index.html` | Single-page HTML shell loading **Inter** and **JetBrains Mono** fonts, PWA icon links, theme-color metadata (`#F8FAFC`), light/obsidian dark body classes, and `src/main.tsx`. |
 | `package.json` | Defines project metadata (`"type": "module"`), npm scripts (`dev`, `build`, `preview`, `test`), runtime dependencies (React 19, Dexie 4, Lucide icons), and dev/test tools (Vite 6, Tailwind v4, TypeScript, Vitest). |
 | `package-lock.json` | Exact locked dependency tree ensuring reproducible installs locally and on Vercel CI. |
+| `README.md` | Top-level portfolio overview covering live demo, architecture diagram, 3NF data model & analytics mart highlights, tech stack, and local setup instructions. |
 | `tsconfig.json` | Strict TypeScript compiler configuration for browser/client source files under `src/`. |
 | `tsconfig.server.json` | Strict TypeScript compiler configuration for Node.js serverless endpoints under `api/` and `server/`. |
 | `vercel.json` | Production Vercel config enforcing security headers (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`), `no-store` caching on `/api/*`, and SPA routing. |
@@ -80,7 +81,7 @@ Framework-agnostic server modules imported by both Vercel Serverless Functions (
 | File | Purpose |
 | --- | --- |
 | `src/main.tsx` | Application bootstrap: mounts React into `#root` and wraps `<App />` in `AppErrorBoundary` for graceful crash recovery. |
-| `src/App.tsx` | Top-level app shell managing the 4-tab navigation (`Workout`, `Progress`, `History`, `Profile`), sticky frosted top bar (logo, streak badge, sync pill, profile shortcut), floating frosted bottom dock, Light/Obsidian Dark theme state, `KG`/`LB` unit preference, auth session lifecycle, account-switch isolation, and debounced automatic cloud sync. |
+| `src/App.tsx` | Top-level app shell managing the 4-tab navigation (`Workout`, `Progress`, `History`, `Profile`), sticky frosted top bar (logo, consecutive week-streak badge `🔥 Nw`, sync pill, profile shortcut), floating frosted bottom dock, Light/Obsidian Dark theme state, `KG`/`LB` unit preference, auth session lifecycle, account-switch isolation, and debounced automatic cloud sync. |
 | `src/index.css` | Tailwind CSS v4 entry (`@import "tailwindcss"`), class-based dark mode (`@custom-variant dark`), custom Obsidian Dark theme tokens, `.tabular-nums`, `.no-scrollbar`, button press micro-interactions, and tab entrance animations. |
 
 ### `src/components/` — UI Views & Components
@@ -93,7 +94,7 @@ Framework-agnostic server modules imported by both Vercel Serverless Functions (
 | `src/components/SwapExerciseModal.tsx` | Type-to-swap / add-exercise modal with live search across the exercise library, suggested swaps with live PB previews, and on-the-fly custom exercise creation (with optional Unilateral L/R toggle). |
 | `src/components/AnalyticsView.tsx` | **Progress** tab: compact 3-column mobile KPI cards (Volume, Sessions, Ready), **Key Lift Progression** card with mini sparkline bars, interactive SVG progression chart (`Top Weight`, `Estimated 1RM`, `Total Working Volume`), and searchable/filterable **Personal Best Directory**. |
 | `src/components/HistoryExportView.tsx` | **History** tab: expandable completed session cards with split avatars, real computed volume & duration, per-exercise summaries, formatted plain-text workout log preview, `Copy as Text Log`, and two-step Delete confirmation. |
-| `src/components/ProfileView.tsx` | **Profile** tab: Mon–Sun **Weekly Goal** tracker, interactive monthly **Workout Calendar** with marked workout dates and tap-to-inspect session details, **Preferences** (`KG`/`LB` unit toggle and Light/Obsidian Dark switch), Email/Password sign-in & sign-up forms, `user_profiles` settings editor, manual `Sync now`, JSON backup export, and two-step `Sign out`. |
+| `src/components/ProfileView.tsx` | **Profile** tab: Mon–Sun **Weekly Goal** tracker with current & best **Week Streak** badge, interactive monthly **Workout Calendar** with marked workout dates and tap-to-inspect session details, **Preferences** (`KG`/`LB` unit toggle and Light/Obsidian Dark switch), Email/Password sign-in & sign-up forms, `user_profiles` settings editor, manual `Sync now`, JSON backup export, and two-step `Sign out`. |
 | `src/components/__tests__/App.integration.test.tsx` | End-to-end UI integration tests covering template launching, Swap modal live PB & reset behavior, bilateral/unilateral toggling, plate-loaded sled math, draft session note persistence across tab switches, wall-clock RestTimerBar + vibration, new-user empty state, two-step discard confirmation, and Profile auth/calendar flows. |
 
 ### `src/db/` — Offline IndexedDB Persistence (Dexie.js)
@@ -115,7 +116,7 @@ Zero React or DOM dependencies—pure TypeScript functions tested in isolation.
 | `src/domain/backupValidation.ts` | Strict recursive runtime schema validator (`isValidBackupPayload`) shared by client import and server push endpoints. Enforces array/string/numeric bounds and blocks malformed or prototype-polluting JSON payloads (`__proto__`, `constructor`, `prototype`). |
 | `src/domain/textExport.ts` | Formats any completed session or exercise block into clean plain-text notes (including sled totals like `65 kg/side = 197 kg total` and unilateral `L/R` rep notation). |
 | `src/domain/units.ts` | Persistent `WeightUnit` (`'kg' \| 'lb'`) and theme (`'light' \| 'dark'`) localStorage helpers plus display/storage weight conversion and compact volume formatting (`46.3k kg`, `102.1k lb`). |
-| `src/domain/workoutMetrics.ts` | Pure date/analytics helpers for the current Mon–Sun week summary (`setsLoggedThisWeek`, `sessionsThisWeek`, `dayActive`), muscle recovery readiness (`Upper` 48h / `Lower` 72h / `Arms` 36h), and Monday-first monthly workout calendar grids (`buildWorkoutCalendarMonth`). |
+| `src/domain/workoutMetrics.ts` | Pure date/analytics helpers for the current Mon–Sun week summary (`setsLoggedThisWeek`, `sessionsThisWeek`, `dayActive`), consecutive week streaks (`computeWeekStreak` with current/best streak tracking), muscle recovery readiness (`Upper` 48h / `Lower` 72h / `Arms` 36h), and Monday-first monthly workout calendar grids (`buildWorkoutCalendarMonth`). |
 | `src/domain/__tests__/calculations.test.ts` | Unit tests for plate-loaded sled totals, assisted bodyweight scoring, Epley 1RM, and progressive overload readiness rules. |
 | `src/domain/__tests__/textExport.test.ts` | Unit tests for plain-text session and exercise formatting (standard, sled, and unilateral L/R sets). |
 | `src/domain/__tests__/workoutMetrics.test.ts` | Unit tests for weekly working-set/session bounds, muscle recovery tiers, and monthly calendar marked dates. |

@@ -1,6 +1,6 @@
 # GymLog — Relational Data Model & Analytics Layer
 
-This document details the **3NF PostgreSQL schema**, **zero-loss JSONB-to-relational ELT backfill**, **RLS-enforced atomic sync RPCs**, and **analytics mart views** introduced on branch `feat/normalized-sql-schema`.
+This document details the **3NF PostgreSQL schema**, **zero-loss JSONB-to-relational ELT backfill**, **RLS-enforced atomic sync RPCs**, and **analytics mart views** powering GymLog in production.
 
 ---
 
@@ -104,7 +104,7 @@ erDiagram
 
 ## Migrations & Execution Order
 
-Run both migrations sequentially in **Supabase Dashboard → SQL Editor** before merging `feat/normalized-sql-schema` into `main`:
+Run both migrations sequentially in **Supabase Dashboard → SQL Editor** (after `20261202_user_profiles_and_auth.sql`):
 
 1. **`supabase/migrations/20261203_01_normalized_workout_schema.sql`**
    - Creates `user_exercises`, `user_templates`, `workout_sessions`, `workout_blocks`, and `workout_sets`.
