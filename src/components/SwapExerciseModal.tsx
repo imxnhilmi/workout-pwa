@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { ExerciseHistoryAndPB } from '../db/database';
 import { MAX_EXERCISE_NAME_LENGTH } from '../domain/backupValidation';
+import { formatPbSummary } from '../domain/textExport';
 import { formatWeight, type WeightUnit } from '../domain/units';
 import type { Exercise } from '../types/workout';
 
@@ -263,6 +264,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {suggestedExercises.map((sug) => {
                   const sugStats = statsMap?.[sug.id];
+                  const sugPb = sugStats?.pbBlock
+                    ? formatPbSummary(sugStats.pbBlock, weightUnit)
+                    : sugStats?.pbSummary;
                   return (
                     <button
                       key={sug.id}
@@ -274,9 +278,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                       <span className="text-xs font-bold text-slate-900 dark:text-white">
                         {sug.name}
                       </span>
-                      {sugStats?.pbSummary && (
+                      {sugPb && (
                         <span className="mt-0.5 font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          PB: {sugStats.pbSummary}
+                          PB: {sugPb}
                         </span>
                       )}
                     </button>
@@ -293,6 +297,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
             <div className="divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850">
               {filteredExercises.map((ex) => {
                 const exStats = statsMap?.[ex.id];
+                const exPb = exStats?.pbBlock
+                  ? formatPbSummary(exStats.pbBlock, weightUnit)
+                  : exStats?.pbSummary;
                 const lastWeight = exStats?.lastBlock?.sets[0]?.weightKg;
                 return (
                   <button
@@ -325,9 +332,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                           </>
                         )}
                       </div>
-                      {exStats?.pbSummary && (
+                      {exPb && (
                         <div className="mt-0.5 truncate font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          PB: {exStats.pbSummary}
+                          PB: {exPb}
                         </div>
                       )}
                     </div>

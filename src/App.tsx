@@ -4,6 +4,7 @@ import { ActiveWorkoutView } from './components/ActiveWorkoutView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { HistoryExportView } from './components/HistoryExportView';
 import { ProfileView } from './components/ProfileView';
+import { RestTimerBar } from './components/RestTimerBar';
 import { db, ensureSeeded, resetLocalDatabaseForAccountSwitch } from './db/database';
 import {
   readStoredTheme,
@@ -56,6 +57,19 @@ export default function App() {
   });
   const [weightUnit, setWeightUnitState] = useState<WeightUnit>(() => readStoredWeightUnit());
   const [theme, setThemeState] = useState<'light' | 'dark'>(() => readStoredTheme());
+  const [timerRemaining, setTimerRemaining] = useState<number | null>(null);
+  const [timerTotal, setTimerTotal] = useState<number>(120);
+  const [timerExerciseName, setTimerExerciseName] = useState<string | undefined>(undefined);
+
+  const handleStartRestTimer = useCallback((seconds: number, exerciseName?: string) => {
+    setTimerTotal(seconds);
+    setTimerRemaining(seconds);
+    setTimerExerciseName(exerciseName);
+  }, []);
+
+  const handleClearRestTimer = useCallback(() => {
+    setTimerRemaining(null);
+  }, []);
 
   const syncTimerRef = useRef<number | null>(null);
   const draftNotesRef = useRef<Record<string, string>>({});
@@ -193,6 +207,7 @@ export default function App() {
     }
     await logoutUser();
     draftNotesRef.current = {};
+    setTimerRemaining(null);
     await resetLocalDatabaseForAccountSwitch();
     clearAutoSyncMeta();
     setLastSignedInUserId(null);
@@ -386,6 +401,9 @@ export default function App() {
                 sessions={sessions}
                 weightUnit={weightUnit}
                 defaultRestSeconds={userProfile?.defaultRestSeconds}
+                bodyweightKg={userProfile?.bodyweightKg}
+                onStartRestTimer={handleStartRestTimer}
+                onClearRestTimer={handleClearRestTimer}
                 onDraftSessionNotesChange={handleDraftSessionNotesChange}
                 onSessionUpdated={handleDataMutated}
               />
@@ -395,12 +413,14 @@ export default function App() {
                 exercises={exercises}
                 sessions={sessions}
                 weightUnit={weightUnit}
+                bodyweightKg={userProfile?.bodyweightKg}
               />
             )}
             {activeTab === 'history' && (
               <HistoryExportView
                 sessions={sessions}
                 weightUnit={weightUnit}
+                bodyweightKg={userProfile?.bodyweightKg}
                 onSessionsChanged={() => handleDataMutated(true)}
               />
             )}
@@ -425,6 +445,17 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <RestTimerBar
+        remainingSeconds={timerRemaining}
+        totalSeconds={timerTotal}
+        exerciseName={timerExerciseName}
+        onUpdateRemaining={setTimerRemaining}
+        onSelectPreset={(preset) => {
+          setTimerTotal(preset);
+          setTimerRemaining(preset);
+        }}
+      />
 
       {/* Floating Frosted-Glass Bottom Dock */}
       <nav

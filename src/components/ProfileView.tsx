@@ -9,7 +9,7 @@ import {
   Sun,
   User,
 } from 'lucide-react';
-import type { WeightUnit } from '../domain/units';
+import { displayToKg, kgToDisplay, type WeightUnit } from '../domain/units';
 import {
   computeWeeklyWorkoutSummary,
   computeWeekStreak,
@@ -81,7 +81,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   );
   const [bodyweightInput, setBodyweightInput] = useState(
     profile?.bodyweightKg !== null && profile?.bodyweightKg !== undefined
-      ? String(profile.bodyweightKg)
+      ? String(kgToDisplay(profile.bodyweightKg, weightUnit))
       : ''
   );
   const [trainingGoal, setTrainingGoal] = useState(profile?.trainingGoal ?? '');
@@ -109,11 +109,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setDefaultRestSeconds(profile?.defaultRestSeconds ?? 120);
     setBodyweightInput(
       profile?.bodyweightKg !== null && profile?.bodyweightKg !== undefined
-        ? String(profile.bodyweightKg)
+        ? String(kgToDisplay(profile.bodyweightKg, weightUnit))
         : ''
     );
     setTrainingGoal(profile?.trainingGoal ?? '');
-  }, [profile]);
+  }, [profile, weightUnit]);
 
   useEffect(() => {
     if (!confirmLogout) return;
@@ -197,11 +197,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
     let parsedBodyweight: number | null = null;
     if (bodyweightInput.trim() !== '') {
-      const bw = Number(bodyweightInput);
-      if (!Number.isFinite(bw) || bw < 20 || bw > 350) {
-        errors.bodyweightKg = 'Enter a bodyweight between 20 and 350 kg, or leave blank.';
+      const bwDisplay = Number(bodyweightInput);
+      const bwKg = displayToKg(bwDisplay, weightUnit);
+      if (!Number.isFinite(bwDisplay) || bwKg < 20 || bwKg > 350) {
+        errors.bodyweightKg =
+          weightUnit === 'lb'
+            ? 'Enter a bodyweight between 44 and 771 lb, or leave blank.'
+            : 'Enter a bodyweight between 20 and 350 kg, or leave blank.';
       } else {
-        parsedBodyweight = Math.round(bw * 100) / 100;
+        parsedBodyweight = Math.round(bwKg * 100) / 100;
       }
     }
 
@@ -699,20 +703,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 htmlFor="profile-bodyweight"
                 className="mb-1 block text-xs font-semibold text-slate-700 dark:text-zinc-300"
               >
-                Bodyweight (kg)
+                Bodyweight ({weightUnit})
               </label>
               <input
                 id="profile-bodyweight"
                 type="number"
                 step="0.1"
-                min={20}
-                max={350}
+                min={weightUnit === 'lb' ? 44 : 20}
+                max={weightUnit === 'lb' ? 771 : 350}
                 inputMode="decimal"
                 value={bodyweightInput}
                 onChange={(e) => setBodyweightInput(e.target.value)}
                 aria-invalid={Boolean(profileErrors.bodyweightKg)}
                 aria-describedby={profileErrors.bodyweightKg ? 'profile-bodyweight-err' : undefined}
-                placeholder="Optional (e.g. 74.5)"
+                placeholder={weightUnit === 'lb' ? 'Optional (e.g. 165)' : 'Optional (e.g. 74.5)'}
                 className="min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2 font-mono text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
               />
               {profileErrors.bodyweightKg && (

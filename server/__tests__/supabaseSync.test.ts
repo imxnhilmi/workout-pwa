@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   NORMALIZED_PULL_RPC,
@@ -150,5 +152,22 @@ describe('Normalized Relational SQL Sync RPCs', () => {
     const res = await pullSnapshotFromSupabase(TEST_ENV, TEST_AUTH);
     expect(res.ok).toBe(false);
     expect(res.code).toBe('INVALID_PAYLOAD');
+  });
+
+  it('keeps SQL analytics mart views aligned with frontend calculation formulas', () => {
+    const sqlPath = resolve(
+      process.cwd(),
+      'supabase/migrations/20261203_02_analytics_mart_views.sql'
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    // per_side_only must double weight_kg like computeTotalWeightKg
+    expect(sql).toMatch(/when\s+b\.load_mode\s*=\s*'per_side_only'\s+then\s+st\.weight_kg\s*\*\s*2/i);
+    // dropsets must be excluded from hit_rep_target_all_sets like isReadyToProgress
+    expect(sql).toMatch(/filter\s*\(\s*where\s+tag\s*<>\s*'dropset'\s*\)/i);
+    // 1-rep sets must not inflate Epley 1RM by (1 + 1/30)
+    expect(sql).toMatch(/=\s*1\s+then/i);
+    // assisted_bw volume must incorporate user_profiles.bodyweight_kg (0 when null)
+    expect(sql).toMatch(/left\s+join\s+public\.user_profiles/i);
   });
 });

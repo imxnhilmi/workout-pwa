@@ -15,105 +15,118 @@
 -- 1. Core Set-Grain Fact View
 create or replace view public.v_workout_set_facts
 with (security_invoker = true) as
+with base_sets as (
+  select
+    st.user_id,
+    st.id as set_id,
+    st.session_id,
+    st.block_id,
+    s.template_id,
+    s.title as session_title,
+    coalesce(s.completed_at, s.started_at) as trained_at,
+    date_trunc('week', coalesce(s.completed_at, s.started_at))::date as training_week_start,
+    b.exercise_id,
+    b.exercise_name,
+    coalesce(e.category, case when s.template_id in ('upper', 'lower', 'arms') then s.template_id else 'upper' end) as muscle_group,
+    b.load_mode,
+    b.base_sled_kg,
+    b.is_unilateral,
+    b.target_rep_max,
+    st.set_number,
+    st.tag,
+    st.weight_kg,
+    up.bodyweight_kg as user_bodyweight_kg,
+    case
+      when b.load_mode = 'plate_per_side' then (st.weight_kg * 2) + coalesce(b.base_sled_kg, 0)
+      when b.load_mode = 'per_side_only' then st.weight_kg * 2
+      else st.weight_kg
+    end as total_load_kg,
+    case
+      when b.load_mode = 'assisted_bw' then -st.weight_kg
+      when b.load_mode = 'plate_per_side' then (st.weight_kg * 2) + coalesce(b.base_sled_kg, 0)
+      when b.load_mode = 'per_side_only' then st.weight_kg * 2
+      else st.weight_kg
+    end as effective_load_score,
+    case
+      when b.is_unilateral then (coalesce(st.reps_left, 0) + coalesce(st.reps_right, 0)) / 2.0
+      else coalesce(st.reps, 0)::numeric
+    end as effective_reps,
+    case
+      when b.is_unilateral then least(coalesce(st.reps_left, 0), coalesce(st.reps_right, 0))
+      else coalesce(st.reps, 0)
+    end as min_side_reps,
+    case
+      when b.is_unilateral then greatest(coalesce(st.reps_left, 0), coalesce(st.reps_right, 0))
+      else coalesce(st.reps, 0)
+    end as max_side_reps,
+    st.completed
+  from public.workout_sets st
+  join public.workout_blocks b
+    on b.user_id = st.user_id and b.id = st.block_id
+  join public.workout_sessions s
+    on s.user_id = st.user_id and s.id = st.session_id
+  left join public.user_exercises e
+    on e.user_id = st.user_id and e.id = b.exercise_id
+  left join public.user_profiles up
+    on up.id = st.user_id
+  where s.status = 'completed'
+    and st.completed = true
+    and st.tag <> 'warmup'
+)
 select
-  st.user_id,
-  st.id as set_id,
-  st.session_id,
-  st.block_id,
-  s.template_id,
-  s.title as session_title,
-  coalesce(s.completed_at, s.started_at) as trained_at,
-  date_trunc('week', coalesce(s.completed_at, s.started_at))::date as training_week_start,
-  b.exercise_id,
-  b.exercise_name,
-  coalesce(e.category, case when s.template_id in ('upper', 'lower', 'arms') then s.template_id else 'upper' end) as muscle_group,
-  b.load_mode,
-  b.base_sled_kg,
-  b.is_unilateral,
-  b.target_rep_max,
-  st.set_number,
-  st.tag,
-  st.weight_kg,
-  case
-    when b.load_mode = 'plate_per_side' then (st.weight_kg * 2) + coalesce(b.base_sled_kg, 0)
-    else st.weight_kg
-  end as total_load_kg,
-  case
-    when b.load_mode = 'assisted_bw' then -st.weight_kg
-    when b.load_mode = 'plate_per_side' then (st.weight_kg * 2) + coalesce(b.base_sled_kg, 0)
-    else st.weight_kg
-  end as effective_load_score,
-  case
-    when b.is_unilateral then (coalesce(st.reps_left, 0) + coalesce(st.reps_right, 0)) / 2.0
-    else coalesce(st.reps, 0)::numeric
-  end as effective_reps,
-  case
-    when b.is_unilateral then least(coalesce(st.reps_left, 0), coalesce(st.reps_right, 0))
-    else coalesce(st.reps, 0)
-  end as min_side_reps,
+  user_id,
+  set_id,
+  session_id,
+  block_id,
+  template_id,
+  session_title,
+  trained_at,
+  training_week_start,
+  exercise_id,
+  exercise_name,
+  muscle_group,
+  load_mode,
+  base_sled_kg,
+  is_unilateral,
+  target_rep_max,
+  set_number,
+  tag,
+  weight_kg,
+  total_load_kg,
+  effective_load_score,
+  effective_reps,
+  min_side_reps,
   round(
     (
       case
-        when b.load_mode = 'plate_per_side' then (st.weight_kg * 2) + coalesce(b.base_sled_kg, 0)
-        else st.weight_kg
+        when load_mode = 'assisted_bw' then
+          case
+            when user_bodyweight_kg is not null then greatest(0, user_bodyweight_kg - weight_kg)
+            else 0
+          end
+        else total_load_kg
       end
-    ) * (
-      case
-        when b.is_unilateral then (coalesce(st.reps_left, 0) + coalesce(st.reps_right, 0)) / 2.0
-        else coalesce(st.reps, 0)::numeric
-      end
-    ),
+    ) * effective_reps,
     2
   ) as working_volume_kg,
-  -- Epley estimated 1RM (inverted for assisted bodyweight so lower assistance = stronger)
+  -- Epley estimated 1RM (exact at 1 rep; uses bodyweight - assist for assisted_bw when available)
   case
-    when (
+    when max_side_reps <= 0 then null
+    when load_mode = 'assisted_bw' then
       case
-        when b.is_unilateral then greatest(coalesce(st.reps_left, 0), coalesce(st.reps_right, 0))
-        else coalesce(st.reps, 0)
-      end
-    ) <= 0 then null
-    when b.load_mode = 'assisted_bw' then
-      round(
-        (-st.weight_kg) / (
-          1.0 + (
-            case
-              when b.is_unilateral then greatest(coalesce(st.reps_left, 0), coalesce(st.reps_right, 0))
-              else coalesce(st.reps, 0)
-            end
-          ) / 30.0
-        ),
-        2
-      )
-    else
-      round(
-        (
+        when user_bodyweight_kg is not null then
           case
-            when b.load_mode = 'plate_per_side' then (st.weight_kg * 2) + coalesce(b.base_sled_kg, 0)
-            else st.weight_kg
+            when max_side_reps = 1 then round(greatest(0, user_bodyweight_kg - weight_kg), 2)
+            else round(greatest(0, user_bodyweight_kg - weight_kg) * (1.0 + max_side_reps / 30.0), 2)
           end
-        ) * (
-          1.0 + (
-            case
-              when b.is_unilateral then greatest(coalesce(st.reps_left, 0), coalesce(st.reps_right, 0))
-              else coalesce(st.reps, 0)
-            end
-          ) / 30.0
-        ),
-        2
-      )
+        when max_side_reps = 1 then round(-weight_kg, 2)
+        else round((-weight_kg) / (1.0 + max_side_reps / 30.0), 2)
+      end
+    when max_side_reps = 1 then round(total_load_kg, 2)
+    else round(total_load_kg * (1.0 + max_side_reps / 30.0), 2)
   end as estimated_1rm_kg,
-  st.completed
-from public.workout_sets st
-join public.workout_blocks b
-  on b.user_id = st.user_id and b.id = st.block_id
-join public.workout_sessions s
-  on s.user_id = st.user_id and s.id = st.session_id
-left join public.user_exercises e
-  on e.user_id = st.user_id and e.id = b.exercise_id
-where s.status = 'completed'
-  and st.completed = true
-  and st.tag <> 'warmup';
+  completed
+from base_sets;
 
 -- 2. Exercise Progression Time-Series Mart (Window Functions: LAG & Running PB)
 create or replace view public.v_exercise_progression
@@ -135,7 +148,10 @@ with session_agg as (
     max(effective_load_score) as best_effective_load_score,
     max(estimated_1rm_kg) as estimated_1rm_kg,
     round(sum(working_volume_kg), 2) as session_volume_kg,
-    bool_and(min_side_reps >= target_rep_max) as hit_rep_target_all_sets
+    coalesce(
+      bool_and(min_side_reps >= target_rep_max) filter (where tag <> 'dropset'),
+      false
+    ) as hit_rep_target_all_sets
   from public.v_workout_set_facts
   group by user_id, exercise_id, session_id
 )
@@ -149,6 +165,7 @@ select
   trained_at,
   working_sets,
   top_weight_kg,
+  best_effective_load_score,
   estimated_1rm_kg,
   session_volume_kg,
   hit_rep_target_all_sets,
@@ -187,19 +204,7 @@ with ranked_pb as (
       partition by user_id, exercise_id
       order by best_effective_load_score desc, estimated_1rm_kg desc nulls last, trained_at desc
     ) as pb_rank
-  from (
-    select
-      user_id,
-      exercise_id,
-      exercise_name,
-      muscle_group,
-      load_mode,
-      top_weight_kg,
-      estimated_1rm_kg,
-      trained_at,
-      case when load_mode = 'assisted_bw' then -top_weight_kg else top_weight_kg end as best_effective_load_score
-    from public.v_exercise_progression
-  ) scored
+  from public.v_exercise_progression
 ),
 latest_session as (
   select

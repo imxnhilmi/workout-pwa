@@ -1,7 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Award, Search, TrendingUp } from 'lucide-react';
-import { getAllExercisesHistoryAndPB, type ExerciseHistoryAndPB } from '../db/database';
-import { computeTotalWeightKg } from '../domain/calculations';
+import { computeAllExercisesHistoryAndPB } from '../db/database';
+import {
+  computeProgressionDeltaPct,
+  computeSessionVolumeKg,
+} from '../domain/calculations';
+import { formatPbSummary } from '../domain/textExport';
 import {
   formatCompactVolume,
   formatWeight,
@@ -14,33 +18,16 @@ interface AnalyticsViewProps {
   exercises: Exercise[];
   sessions?: WorkoutSession[];
   weightUnit?: WeightUnit;
+  bodyweightKg?: number | null;
 }
 
 type MetricType = 'topWeightKg' | 'estimated1RM' | 'totalVolumeKg';
-
-function computeSessionVolumeKg(session: WorkoutSession): number {
-  let vol = 0;
-  for (const block of session.blocks) {
-    const workingSets = block.sets.filter((s) => s.completed && s.tag !== 'warmup');
-    for (const set of workingSets) {
-      const totalLoad = computeTotalWeightKg(
-        set.weightKg,
-        block.loadMode,
-        block.baseSledKg
-      );
-      const reps = block.isUnilateral
-        ? ((set.repsLeft ?? 0) + (set.repsRight ?? 0)) / 2
-        : (set.reps ?? 0);
-      vol += totalLoad * reps;
-    }
-  }
-  return vol;
-}
 
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   exercises,
   sessions = [],
   weightUnit = 'kg',
+  bodyweightKg,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | Category | 'ready'>('all');
@@ -48,21 +35,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     exercises[0]?.id ?? 'incline-db-chest-press'
   );
   const [metric, setMetric] = useState<MetricType>('topWeightKg');
-  const [pbMap, setPbMap] = useState<Record<string, ExerciseHistoryAndPB>>({});
 
-  useEffect(() => {
-    let mounted = true;
-    getAllExercisesHistoryAndPB(exercises)
-      .then((map) => {
-        if (mounted) {
-          setPbMap(map);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, [exercises, sessions]);
+  const pbMap = useMemo(
+    () => computeAllExercisesHistoryAndPB(exercises, sessions, bodyweightKg),
+    [exercises, sessions, bodyweightKg]
+  );
 
   const completedSessions = useMemo(
     () => sessions.filter((s) => s.status === 'completed'),
@@ -70,8 +47,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   );
 
   const totalVolumeKg = useMemo(
-    () => completedSessions.reduce((sum, s) => sum + computeSessionVolumeKg(s), 0),
-    [completedSessions]
+    () =>
+      completedSessions.reduce(
+        (sum, s) => sum + computeSessionVolumeKg(s, bodyweightKg),
+        0
+      ),
+    [completedSessions, bodyweightKg]
   );
 
   const readyCount = useMemo(
@@ -89,13 +70,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         const first = weights[0];
         const last = weights[weights.length - 1];
         const deltaPct =
-          weights.length >= 2 && first > 0
-            ? Math.round(((last - first) / first) * 1000) / 10
+          weights.length >= 2
+            ? computeProgressionDeltaPct(first, last, ex.loadMode)
             : null;
-        const maxW = Math.max(...weights, 1);
-        const minW = Math.min(...weights);
+        const scoreWeights =
+          ex.loadMode === 'assisted_bw' ? weights.map((w) => -w) : weights;
+        const maxW = Math.max(...scoreWeights);
+        const minW = Math.min(...scoreWeights);
         const spanW = maxW - minW;
-        const bars = weights.map((w) => {
+        const bars = scoreWeights.map((w) => {
           if (spanW <= 0) return 75;
           return Math.round(35 + ((w - minW) / spanW) * 65);
         });
@@ -142,6 +125,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const selectedExercise =
     exercises.find((e) => e.id === selectedExerciseId) ?? exercises[0];
   const selectedStats = selectedExercise ? pbMap[selectedExercise.id] : undefined;
+  const selectedPbLabel = selectedStats?.pbBlock
+    ? formatPbSummary(selectedStats.pbBlock, weightUnit)
+    : selectedStats?.pbSummary;
   const points = selectedStats?.historyPoints ?? [];
 
   const metricLabel: Record<MetricType, string> = {
@@ -269,7 +255,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 font-mono text-xs">
                       <span className="font-bold text-slate-700 dark:text-zinc-300 tabular-nums">
-                        {formatWeight(item.latestWeightKg, weightUnit, item.suffix)}
+                        {item.exercise.loadMode === 'assisted_bw'
+                          ? `BW - ${formatWeight(item.latestWeightKg, weightUnit)}`
+                          : formatWeight(item.latestWeightKg, weightUnit, item.suffix)}
                       </span>
                       {item.deltaPct !== null && (
                         <span
@@ -354,7 +342,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             <span className="mt-0.5 flex items-center gap-1 font-mono text-xs font-bold text-slate-900 dark:text-white">
               <Award className="h-3.5 w-3.5 shrink-0 text-amber-500" />
               <span className="truncate">
-                {selectedStats?.pbSummary ? `PB: ${selectedStats.pbSummary}` : 'None yet'}
+                {selectedPbLabel ? `PB: ${selectedPbLabel}` : 'None yet'}
               </span>
             </span>
           </div>
@@ -535,6 +523,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         <div className="grid gap-2.5 sm:grid-cols-2">
           {filteredExercises.map((ex) => {
             const info = pbMap[ex.id];
+            const exPb = info?.pbBlock
+              ? formatPbSummary(info.pbBlock, weightUnit)
+              : info?.pbSummary;
             const isSelected = selectedExercise?.id === ex.id;
             return (
               <button
@@ -566,7 +557,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   </div>
 
                   <div className="mt-2.5 border-t border-slate-100 dark:border-white/[0.06] pt-2 font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                    {info?.pbSummary ? `PB: ${info.pbSummary}` : 'No logged sets yet'}
+                    {exPb ? `PB: ${exPb}` : 'No logged sets yet'}
                   </div>
 
                   {ex.notes && (

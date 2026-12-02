@@ -39,6 +39,10 @@ function isFiniteNonNeg(value: unknown, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max;
 }
 
+function isSafeInt(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
 function isIsoLikeString(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -84,8 +88,8 @@ export function isValidBackupPayload(data: unknown): boolean {
       !VALID_CATEGORIES.has(ex.category as Category) ||
       !VALID_LOAD_MODES.has(ex.loadMode as LoadMode) ||
       typeof ex.isUnilateral !== 'boolean' ||
-      !isFiniteNonNeg(ex.defaultWorkingSets, 50) ||
-      !isFiniteNonNeg(ex.targetRepMax, MAX_REPS) ||
+      !isSafeInt(ex.defaultWorkingSets, 0, 100) ||
+      !isSafeInt(ex.targetRepMax, 0, MAX_REPS) ||
       !isFiniteNonNeg(ex.defaultIncrementKg, 200) ||
       !Array.isArray(ex.suggestedSwapIds) ||
       ex.suggestedSwapIds.length > 100 ||
@@ -107,7 +111,7 @@ export function isValidBackupPayload(data: unknown): boolean {
         !VALID_DEFAULT_TEMPLATE_IDS.has(tmpl.id) ||
         typeof tmpl.name !== 'string' ||
         tmpl.name.trim().length === 0 ||
-        tmpl.name.length > 100 ||
+        tmpl.name.length > 120 ||
         !Array.isArray(tmpl.defaultExerciseIds) ||
         tmpl.defaultExerciseIds.length > 100 ||
         !tmpl.defaultExerciseIds.every(isSafeId)
@@ -150,8 +154,8 @@ export function isValidBackupPayload(data: unknown): boolean {
         !VALID_LOAD_MODES.has(blk.loadMode as LoadMode) ||
         (blk.baseSledKg !== undefined && !isFiniteNonNeg(blk.baseSledKg, 500)) ||
         typeof blk.isUnilateral !== 'boolean' ||
-        !isFiniteNonNeg(blk.targetRepMax, MAX_REPS) ||
-        !isFiniteNonNeg(blk.restSeconds, 3600) ||
+        !isSafeInt(blk.targetRepMax, 0, MAX_REPS) ||
+        !isSafeInt(blk.restSeconds, 0, 3600) ||
         (blk.notes !== undefined &&
           (typeof blk.notes !== 'string' || blk.notes.length > MAX_NOTES_LENGTH)) ||
         !Array.isArray(blk.sets) ||
@@ -164,14 +168,14 @@ export function isValidBackupPayload(data: unknown): boolean {
         if (!isPlainObject(set)) return false;
         if (
           !isSafeId(set.id) ||
-          !isFiniteNonNeg(set.setNumber, MAX_SETS_PER_BLOCK) ||
+          !isSafeInt(set.setNumber, 1, MAX_SETS_PER_BLOCK) ||
           !VALID_SET_TAGS.has(set.tag as SetTag) ||
           !isFiniteNonNeg(set.weightKg, MAX_WEIGHT_KG) ||
           (set.totalWeightKg !== undefined &&
             !isFiniteNonNeg(set.totalWeightKg, MAX_WEIGHT_KG * 2 + 500)) ||
-          (set.reps !== undefined && !isFiniteNonNeg(set.reps, MAX_REPS)) ||
-          (set.repsLeft !== undefined && !isFiniteNonNeg(set.repsLeft, MAX_REPS)) ||
-          (set.repsRight !== undefined && !isFiniteNonNeg(set.repsRight, MAX_REPS)) ||
+          (set.reps !== undefined && !isSafeInt(set.reps, 0, MAX_REPS)) ||
+          (set.repsLeft !== undefined && !isSafeInt(set.repsLeft, 0, MAX_REPS)) ||
+          (set.repsRight !== undefined && !isSafeInt(set.repsRight, 0, MAX_REPS)) ||
           typeof set.completed !== 'boolean'
         ) {
           return false;

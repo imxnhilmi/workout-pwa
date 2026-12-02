@@ -342,4 +342,53 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
 
     vi.unstubAllGlobals();
   });
+
+  it('keeps Rest Timer running across tab switches and formats LB step chips and PBs accurately', async () => {
+    await ensureSeeded();
+    await db.sessions.bulkPut(SAMPLE_HISTORY_SESSIONS);
+    render(<App />);
+
+    // Switch to LB on Profile tab
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Profile/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Profile/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^LB$/i }));
+
+    // Check Progress tab: Assisted Pull-Up progression (27.2 -> 20.4 kg assist) should show positive +25%
+    fireEvent.click(screen.getByRole('button', { name: /Progress/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Personal Best Directory/i)).toBeInTheDocument();
+      // PB Directory should format in lb, not kg
+      expect(screen.getAllByText(/\blb\b/i).length).toBeGreaterThan(0);
+    });
+
+    // Start Upper workout and verify LB step chips (e.g. 5lb, not 2.5kg) and LB PB summary
+    fireEvent.click(screen.getByRole('button', { name: /^Workout$/i }));
+    fireEvent.click(await screen.findByText(/Start Upper Session/i));
+
+    await waitFor(() => {
+      expect(screen.getByText('Incline DB Chest Press')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^5lb$/i }).length).toBeGreaterThan(0);
+      expect(screen.queryByRole('button', { name: /^2\.5kg$/i })).not.toBeInTheDocument();
+    });
+
+    // Complete Set 1 to start Rest Timer
+    const completeSetBtns = screen.getAllByRole('button', { name: /Complete set 1/i });
+    fireEvent.click(completeSetBtns[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: /Rest Timer/i })).toBeInTheDocument();
+    });
+
+    // Switch to Progress tab — Rest Timer must remain mounted and visible!
+    fireEvent.click(screen.getByRole('button', { name: /Progress/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Personal Best Directory/i)).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: /Rest Timer/i })).toBeInTheDocument();
+    });
+
+    // Reset weight unit back to kg so localStorage doesn't leak to other tests
+    fireEvent.click(screen.getByRole('button', { name: /Profile/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^KG$/i }));
+  });
 });

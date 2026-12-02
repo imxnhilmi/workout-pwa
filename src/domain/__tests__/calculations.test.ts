@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeEffectiveLoadScore,
+  computeProgressionDeltaPct,
+  computeSessionVolumeKg,
+  computeSetVolumeKg,
   computeTotalWeightKg,
   createDefaultSetTags,
   estimateOneRepMax,
@@ -67,5 +70,58 @@ describe('calculations domain engine', () => {
     expect(estimateOneRepMax(20, 8, 'assisted_bw')).toBeGreaterThan(
       estimateOneRepMax(20, 6, 'assisted_bw')
     );
+  });
+
+  it('computes assisted_bw volume and 1RM accurately with and without user bodyweight', () => {
+    // Without bodyweight, assistance offset must never inflate working volume
+    expect(computeSetVolumeKg(25, 8, 'assisted_bw')).toBe(0);
+    // With bodyweight (75 kg BW - 20 kg assist = 55 kg lifted * 8 reps = 440 kg)
+    expect(computeSetVolumeKg(20, 8, 'assisted_bw', 0, 75)).toBe(440);
+    // More assistance = less working volume (75 - 30 = 45 * 8 = 360)
+    expect(computeSetVolumeKg(30, 8, 'assisted_bw', 0, 75)).toBe(360);
+    // With bodyweight, estimated 1RM is positive: 55 * (1 + 8/30) = 69.7
+    expect(estimateOneRepMax(20, 8, 'assisted_bw', 0, 75)).toBeCloseTo(69.7, 1);
+    expect(estimateOneRepMax(20, 1, 'assisted_bw', 0, 75)).toBe(55);
+
+    // Standard, plate_per_side, and per_side_only working volumes
+    expect(computeSetVolumeKg(65, 8, 'plate_per_side', 67)).toBe(1576);
+    expect(computeSetVolumeKg(25, 12, 'per_side_only')).toBe(600);
+    expect(
+      computeSessionVolumeKg(
+        {
+          id: 's1',
+          templateId: 'upper',
+          title: 'Upper',
+          startedAt: '2026-11-10T09:00:00.000Z',
+          status: 'completed',
+          blocks: [
+            {
+              id: 'b1',
+              exerciseId: 'assisted-pull-up-machine',
+              exerciseName: 'Assisted Pull-Up Machine',
+              loadMode: 'assisted_bw',
+              isUnilateral: false,
+              targetRepMax: 8,
+              restSeconds: 120,
+              sets: [
+                { id: 'st1', setNumber: 1, tag: 'warmup', weightKg: 35, reps: 8, completed: true },
+                { id: 'st2', setNumber: 2, tag: 'fail', weightKg: 20, reps: 8, completed: true },
+                { id: 'st3', setNumber: 3, tag: 'fail', weightKg: 20, reps: 8, completed: false },
+              ],
+            },
+          ],
+        },
+        75
+      )
+    ).toBe(440);
+  });
+
+  it('computes positive progression delta when assisted_bw offset decreases', () => {
+    // Standard: 40 -> 50 is +25%
+    expect(computeProgressionDeltaPct(40, 50, 'standard')).toBe(25);
+    // Assisted BW: 27.2 kg assist -> 20.4 kg assist is +25% stronger (lower assist = stronger)
+    expect(computeProgressionDeltaPct(27.2, 20.4, 'assisted_bw')).toBe(25);
+    // Assisted BW regression: 20 -> 25 kg assist is -25%
+    expect(computeProgressionDeltaPct(20, 25, 'assisted_bw')).toBe(-25);
   });
 });

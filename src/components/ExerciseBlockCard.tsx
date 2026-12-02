@@ -12,6 +12,7 @@ import {
 import { getExerciseHistoryAndPB, type ExerciseHistoryAndPB } from '../db/database';
 import { MAX_REPS, MAX_WEIGHT_KG } from '../domain/backupValidation';
 import { computeTotalWeightKg, isReadyToProgress } from '../domain/calculations';
+import { formatPbSummary } from '../domain/textExport';
 import {
   displayToKg,
   formatWeight,
@@ -37,7 +38,18 @@ interface ExerciseBlockCardProps {
   onRemoveSet: (blockId: string, setId: string) => Promise<void> | void;
 }
 
-const INCREMENT_STEPS = [0.5, 1.25, 2.25, 2.5, 5];
+const INCREMENT_STEPS_KG = [0.5, 1.25, 2.25, 2.5, 5];
+const INCREMENT_STEPS_LB = [1, 2.5, 5, 10];
+
+function resolveDefaultStep(unit: WeightUnit, defaultIncrementKg: number): number {
+  if (unit === 'lb') {
+    const approxLb = kgToDisplay(defaultIncrementKg, 'lb');
+    return INCREMENT_STEPS_LB.reduce((closest, candidate) =>
+      Math.abs(candidate - approxLb) < Math.abs(closest - approxLb) ? candidate : closest
+    );
+  }
+  return INCREMENT_STEPS_KG.includes(defaultIncrementKg) ? defaultIncrementKg : 2.5;
+}
 
 const SET_TAG_OPTIONS: Array<{ value: SetTag; label: string }> = [
   { value: 'warmup', label: 'W' },
@@ -58,8 +70,9 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   onAddSet,
   onRemoveSet,
 }) => {
-  const [stepKg, setStepKg] = useState<number>(
-    INCREMENT_STEPS.includes(defaultIncrementKg) ? defaultIncrementKg : 2.5
+  const incrementSteps = weightUnit === 'lb' ? INCREMENT_STEPS_LB : INCREMENT_STEPS_KG;
+  const [stepAmount, setStepAmount] = useState<number>(() =>
+    resolveDefaultStep(weightUnit, defaultIncrementKg)
   );
   const [fetchedHistoryInfo, setFetchedHistoryInfo] = useState<ExerciseHistoryAndPB | null>(
     null
@@ -67,7 +80,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setStepKg(INCREMENT_STEPS.includes(defaultIncrementKg) ? defaultIncrementKg : 2.5);
+    setStepAmount(resolveDefaultStep(weightUnit, defaultIncrementKg));
     setDraftValues({});
   }, [block.exerciseId, defaultIncrementKg, weightUnit]);
 
@@ -144,12 +157,18 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
     }
   };
 
-  const adjustWeight = (set: WorkoutSetLog, deltaKg: number) => {
+  const adjustWeight = (set: WorkoutSetLog, deltaInDisplayUnit: number) => {
     clearDraftField(set.id, 'weightKg');
-    const nextWeight = Math.min(
-      MAX_WEIGHT_KG,
-      Math.max(0, Math.round((set.weightKg + deltaKg) * 100) / 100)
-    );
+    const nextWeight =
+      weightUnit === 'lb'
+        ? Math.min(
+            MAX_WEIGHT_KG,
+            Math.max(0, displayToKg(Math.max(0, kgToDisplay(set.weightKg, 'lb') + deltaInDisplayUnit), 'lb'))
+          )
+        : Math.min(
+            MAX_WEIGHT_KG,
+            Math.max(0, Math.round((set.weightKg + deltaInDisplayUnit) * 100) / 100)
+          );
     onUpdateSet(block.id, set.id, { weightKg: nextWeight });
   };
 
@@ -182,6 +201,9 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
         : weightUnit;
 
   const resolvedBaseSledKg = block.baseSledKg ?? 0;
+  const formattedPbSummary = historyInfo?.pbBlock
+    ? formatPbSummary(historyInfo.pbBlock, weightUnit)
+    : historyInfo?.pbSummary;
 
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 shadow-sm">
@@ -206,10 +228,10 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
             </div>
 
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
-              {historyInfo?.pbSummary ? (
+              {formattedPbSummary ? (
                 <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-700 dark:text-zinc-200">
                   <Award className="h-3 w-3 text-amber-500" />
-                  <span>PB: {historyInfo.pbSummary}</span>
+                  <span>PB: {formattedPbSummary}</span>
                 </span>
               ) : (
                 <span>No prior PB</span>
@@ -262,18 +284,19 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <span className="text-[11px] font-semibold text-slate-400 dark:text-zinc-500">Step</span>
           <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-200/60 dark:bg-obsidian-900 p-0.5">
-            {INCREMENT_STEPS.map((inc) => (
+            {incrementSteps.map((inc) => (
               <button
                 key={inc}
                 type="button"
-                onClick={() => setStepKg(inc)}
+                onClick={() => setStepAmount(inc)}
                 className={`min-h-[30px] rounded-md px-2 py-0.5 font-mono text-[11px] font-bold transition-all ${
-                  stepKg === inc
+                  stepAmount === inc
                     ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-obsidian-950 shadow-sm'
                     : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                {inc}kg
+                {inc}
+                {weightUnit}
               </button>
             ))}
           </div>
@@ -374,7 +397,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => adjustWeight(set, -stepKg)}
+                      onClick={() => adjustWeight(set, -stepAmount)}
                       className="app-btn flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                       aria-label="Decrease weight"
                     >
@@ -396,7 +419,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                     />
                     <button
                       type="button"
-                      onClick={() => adjustWeight(set, stepKg)}
+                      onClick={() => adjustWeight(set, stepAmount)}
                       className="app-btn flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                       aria-label="Increase weight"
                     >

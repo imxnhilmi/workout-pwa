@@ -349,4 +349,79 @@ describe('Backup, Restore, Auth & Server Security', () => {
     expect(badPush.ok).toBe(false);
     expect(badPush.code).toBe('INVALID_PAYLOAD');
   });
+
+  it('rejects non-integer smallint fields and setNumber < 1 in backup payload validation', async () => {
+    const validPayload = await exportDatabasePayload();
+    const baseSession = {
+      id: 'sess-int-check',
+      templateId: 'upper' as const,
+      title: 'Upper Session',
+      startedAt: '2026-11-10T09:00:00.000Z',
+      status: 'completed' as const,
+      blocks: [
+        {
+          id: 'blk-1',
+          exerciseId: 'cable-chest-press',
+          exerciseName: 'Cable Chest Press',
+          loadMode: 'standard' as const,
+          isUnilateral: false,
+          targetRepMax: 8,
+          restSeconds: 120,
+          sets: [{ id: 's-1', setNumber: 1, tag: 'fail' as const, weightKg: 50, reps: 8, completed: true }],
+        },
+      ],
+    };
+
+    // setNumber: 0 violates SQL CHECK (set_number >= 1)
+    const zeroSetNum = {
+      ...validPayload,
+      sessions: [
+        {
+          ...baseSession,
+          blocks: [
+            {
+              ...baseSession.blocks[0],
+              sets: [{ ...baseSession.blocks[0].sets[0], setNumber: 0 }],
+            },
+          ],
+        },
+      ],
+    };
+    await expect(importDatabasePayload(JSON.stringify(zeroSetNum))).rejects.toThrow(
+      /Invalid backup format/
+    );
+
+    // Decimal reps violates Postgres smallint cast
+    const decimalReps = {
+      ...validPayload,
+      sessions: [
+        {
+          ...baseSession,
+          blocks: [
+            {
+              ...baseSession.blocks[0],
+              sets: [{ ...baseSession.blocks[0].sets[0], reps: 8.5 }],
+            },
+          ],
+        },
+      ],
+    };
+    await expect(importDatabasePayload(JSON.stringify(decimalReps))).rejects.toThrow(
+      /Invalid backup format/
+    );
+
+    // Decimal restSeconds violates Postgres smallint cast
+    const decimalRest = {
+      ...validPayload,
+      sessions: [
+        {
+          ...baseSession,
+          blocks: [{ ...baseSession.blocks[0], restSeconds: 90.5 }],
+        },
+      ],
+    };
+    await expect(importDatabasePayload(JSON.stringify(decimalRest))).rejects.toThrow(
+      /Invalid backup format/
+    );
+  });
 });

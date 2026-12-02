@@ -234,6 +234,15 @@ export function toLocalDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+export function formatIsoAsLocalDate(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    return iso.slice(0, 10);
+  }
+  return toLocalDateKey(d);
+}
+
 export interface WeekStreakSummary {
   currentWeeks: number;
   bestWeeks: number;

@@ -14,6 +14,7 @@ import {
   updateSetInBlock,
 } from '../database';
 import { SAMPLE_HISTORY_SESSIONS } from './seedFixtures';
+import { toLocalDateKey } from '../../domain/workoutMetrics';
 
 describe('Dexie WorkoutDatabase, Seeding, and Type-to-Swap', () => {
   beforeEach(async () => {
@@ -263,5 +264,83 @@ describe('Dexie WorkoutDatabase, Seeding, and Type-to-Swap', () => {
     const assistedStats = await getExerciseHistoryAndPB('assisted-pull-up-machine');
     const latestPoint = assistedStats.historyPoints[assistedStats.historyPoints.length - 1];
     expect(latestPoint.estimated1RM).toBeLessThan(0);
+  });
+
+  it('ignores skipped blocks with zero completed sets when computing PBs, history, and lastBlock', async () => {
+    await db.sessions.put({
+      id: 'session-with-skipped-block',
+      templateId: 'upper',
+      title: 'Upper Session',
+      startedAt: '2026-11-22T09:00:00.000Z',
+      completedAt: '2026-11-22T10:00:00.000Z',
+      status: 'completed',
+      blocks: [
+        {
+          id: 'blk-skipped',
+          exerciseId: 'pec-fly-machine',
+          exerciseName: 'Pec Fly Machine',
+          loadMode: 'standard',
+          isUnilateral: false,
+          targetRepMax: 8,
+          restSeconds: 120,
+          sets: [
+            { id: 'sk-1', setNumber: 1, tag: 'rir1', weightKg: 99, reps: 8, completed: false },
+            { id: 'sk-2', setNumber: 2, tag: 'fail', weightKg: 99, reps: 8, completed: false },
+          ],
+        },
+      ],
+    });
+
+    const stats = await getExerciseHistoryAndPB('pec-fly-machine');
+    expect(stats.historyPoints).toHaveLength(0);
+    expect(stats.pbWeightKg).toBeUndefined();
+    expect(stats.lastBlock).toBeUndefined();
+    expect(stats.readyToProgress).toBe(false);
+  });
+
+  it('uses local calendar dates in historyPoints, exposes pbBlock, uses bodyweightKg for assisted_bw, and passes defaultRestSeconds on swap/add', async () => {
+    const localMidnight = new Date(2026, 10, 15, 0, 15, 0);
+    await db.sessions.put({
+      id: 'session-local-date',
+      templateId: 'upper',
+      title: 'Upper Session',
+      startedAt: localMidnight.toISOString(),
+      completedAt: localMidnight.toISOString(),
+      status: 'completed',
+      blocks: [
+        {
+          id: 'blk-local-assisted',
+          exerciseId: 'assisted-pull-up-machine',
+          exerciseName: 'Assisted Pull-Up Machine',
+          loadMode: 'assisted_bw',
+          isUnilateral: false,
+          targetRepMax: 8,
+          restSeconds: 120,
+          sets: [{ id: 's-la-1', setNumber: 1, tag: 'fail', weightKg: 20, reps: 8, completed: true }],
+        },
+      ],
+    });
+
+    const statsWithoutBw = await getExerciseHistoryAndPB('assisted-pull-up-machine');
+    expect(statsWithoutBw.historyPoints[0].date).toBe(toLocalDateKey(localMidnight));
+    expect(statsWithoutBw.historyPoints[0].totalVolumeKg).toBe(0);
+    expect(statsWithoutBw.pbBlock?.id).toBe('blk-local-assisted');
+
+    const statsWithBw = await getExerciseHistoryAndPB('assisted-pull-up-machine', undefined, 75);
+    expect(statsWithBw.historyPoints[0].totalVolumeKg).toBe(440);
+    expect(statsWithBw.historyPoints[0].estimated1RM).toBeCloseTo(69.7, 1);
+
+    const active = await startSessionFromTemplate('custom', 180);
+    const added = await addExerciseBlockToSession(active.id, 'Brand New Press', false, 180);
+    expect(added.blocks[0].restSeconds).toBe(180);
+
+    const swapped = await swapExerciseInSessionBlock(
+      active.id,
+      added.blocks[0].id,
+      'Another New Press',
+      false,
+      150
+    );
+    expect(swapped.blocks[0].restSeconds).toBe(150);
   });
 });

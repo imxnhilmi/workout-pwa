@@ -7,12 +7,14 @@ import {
 } from '../domain/backupValidation';
 import {
   computeEffectiveLoadScore,
+  computeSetVolumeKg,
   computeTotalWeightKg,
   createDefaultSetTags,
   estimateOneRepMax,
   isReadyToProgress,
 } from '../domain/calculations';
-import { formatExerciseBlockLine } from '../domain/textExport';
+import { formatPbSummary } from '../domain/textExport';
+import { formatIsoAsLocalDate } from '../domain/workoutMetrics';
 import type {
   Category,
   Exercise,
@@ -108,55 +110,58 @@ export interface ExerciseHistoryPoint {
 
 export interface ExerciseHistoryAndPB {
   lastBlock?: WorkoutExerciseBlock;
+  pbBlock?: WorkoutExerciseBlock;
   pbWeightKg?: number;
   pbSummary?: string;
   readyToProgress: boolean;
   historyPoints: ExerciseHistoryPoint[];
 }
 
-export async function getExerciseHistoryAndPB(
-  exerciseId: string,
-  preloadedCompletedSessions?: WorkoutSession[]
-): Promise<ExerciseHistoryAndPB> {
-  const completedSessions = preloadedCompletedSessions
-    ? [...preloadedCompletedSessions]
-    : await db.sessions.where('status').equals('completed').toArray();
-
-  completedSessions.sort((a, b) => {
+function aggregateCompletedSessions(
+  completedSessions: WorkoutSession[],
+  filterExerciseId?: string,
+  bodyweightKg?: number | null
+): Map<string, ExerciseHistoryAndPB> {
+  const sorted = [...completedSessions].sort((a, b) => {
     const dateA = a.completedAt ?? a.startedAt ?? '';
     const dateB = b.completedAt ?? b.startedAt ?? '';
     return dateA.localeCompare(dateB);
   });
 
-  const historyPoints: ExerciseHistoryPoint[] = [];
-  let bestScore = -Infinity;
-  let pbWeightKg: number | undefined;
-  let pbBlock: WorkoutExerciseBlock | undefined;
+  const acc = new Map<
+    string,
+    {
+      historyPoints: ExerciseHistoryPoint[];
+      bestScore: number;
+      pbWeightKg?: number;
+      pbBlock?: WorkoutExerciseBlock;
+    }
+  >();
 
-  for (const session of completedSessions) {
+  for (const session of sorted) {
+    const localDate = formatIsoAsLocalDate(session.completedAt ?? session.startedAt);
     for (const block of session.blocks) {
-      if (block.exerciseId !== exerciseId) {
+      if (filterExerciseId !== undefined && block.exerciseId !== filterExerciseId) {
         continue;
       }
 
-      const workingSets = block.sets.filter(
-        (s) => s.completed && s.tag !== 'warmup'
-      );
-      const activeSets =
-        workingSets.length > 0
-          ? workingSets
-          : block.sets.filter((s) => s.tag !== 'warmup');
-
-      if (activeSets.length === 0) {
+      const workingSets = block.sets.filter((s) => s.completed && s.tag !== 'warmup');
+      if (workingSets.length === 0) {
         continue;
+      }
+
+      let entry = acc.get(block.exerciseId);
+      if (!entry) {
+        entry = { historyPoints: [], bestScore: -Infinity };
+        acc.set(block.exerciseId, entry);
       }
 
       let blockBestScore = -Infinity;
-      let blockTopWeightKg = activeSets[0].weightKg;
+      let blockTopWeightKg = workingSets[0].weightKg;
       let blockMax1RM = -Infinity;
       let blockVolumeKg = 0;
 
-      for (const set of activeSets) {
+      for (const set of workingSets) {
         const score = computeEffectiveLoadScore(
           set.weightKg,
           block.loadMode,
@@ -166,10 +171,10 @@ export async function getExerciseHistoryAndPB(
           blockBestScore = score;
           blockTopWeightKg = set.weightKg;
         }
-        if (score > bestScore) {
-          bestScore = score;
-          pbWeightKg = set.weightKg;
-          pbBlock = block;
+        if (score > entry.bestScore) {
+          entry.bestScore = score;
+          entry.pbWeightKg = set.weightKg;
+          entry.pbBlock = block;
         }
 
         const effectiveReps = block.isUnilateral
@@ -181,28 +186,30 @@ export async function getExerciseHistoryAndPB(
             set.weightKg,
             effectiveReps,
             block.loadMode,
-            block.baseSledKg
+            block.baseSledKg,
+            bodyweightKg
           );
           if (set1RM > blockMax1RM) {
             blockMax1RM = set1RM;
           }
         }
 
-        const totalLoad = computeTotalWeightKg(
-          set.weightKg,
-          block.loadMode,
-          block.baseSledKg
-        );
         const avgReps = block.isUnilateral
           ? ((set.repsLeft ?? 0) + (set.repsRight ?? 0)) / 2
           : (set.reps ?? 0);
-        blockVolumeKg += totalLoad * avgReps;
+        blockVolumeKg += computeSetVolumeKg(
+          set.weightKg,
+          avgReps,
+          block.loadMode,
+          block.baseSledKg,
+          bodyweightKg
+        );
       }
 
       const resolvedMax1RM = Number.isFinite(blockMax1RM) ? blockMax1RM : 0;
 
-      historyPoints.push({
-        date: (session.completedAt ?? session.startedAt ?? '').slice(0, 10),
+      entry.historyPoints.push({
+        date: localDate,
         sessionId: session.id,
         topWeightKg: blockTopWeightKg,
         estimated1RM: Math.round(resolvedMax1RM * 10) / 10,
@@ -212,45 +219,70 @@ export async function getExerciseHistoryAndPB(
     }
   }
 
-  const lastBlock =
-    historyPoints.length > 0
-      ? historyPoints[historyPoints.length - 1].block
-      : undefined;
+  const result = new Map<string, ExerciseHistoryAndPB>();
+  for (const [exId, entry] of acc.entries()) {
+    const lastBlock =
+      entry.historyPoints.length > 0
+        ? entry.historyPoints[entry.historyPoints.length - 1].block
+        : undefined;
+    const readyToProgress = lastBlock ? isReadyToProgress(lastBlock) : false;
+    const pbSummary = entry.pbBlock ? formatPbSummary(entry.pbBlock) : undefined;
+    result.set(exId, {
+      lastBlock,
+      pbBlock: entry.pbBlock,
+      pbWeightKg: entry.pbWeightKg,
+      pbSummary,
+      readyToProgress,
+      historyPoints: entry.historyPoints,
+    });
+  }
 
-  const readyToProgress = lastBlock ? isReadyToProgress(lastBlock) : false;
-  const pbSummary = pbBlock
-    ? (() => {
-      const line = formatExerciseBlockLine(pbBlock);
-      const prefix = `- ${pbBlock.exerciseName}: `;
-      return line.startsWith(prefix) ? line.slice(prefix.length) : line;
-    })()
-    : undefined;
+  return result;
+}
 
-  return {
-    lastBlock,
-    pbWeightKg,
-    pbSummary,
-    readyToProgress,
-    historyPoints,
-  };
+const EMPTY_EXERCISE_HISTORY: ExerciseHistoryAndPB = {
+  readyToProgress: false,
+  historyPoints: [],
+};
+
+export async function getExerciseHistoryAndPB(
+  exerciseId: string,
+  preloadedCompletedSessions?: WorkoutSession[],
+  bodyweightKg?: number | null
+): Promise<ExerciseHistoryAndPB> {
+  const completedSessions = preloadedCompletedSessions
+    ? preloadedCompletedSessions
+    : await db.sessions.where('status').equals('completed').toArray();
+
+  const map = aggregateCompletedSessions(completedSessions, exerciseId, bodyweightKg);
+  return map.get(exerciseId) ?? { ...EMPTY_EXERCISE_HISTORY, historyPoints: [] };
+}
+
+export function computeAllExercisesHistoryAndPB(
+  exercises: Exercise[],
+  sessions: WorkoutSession[],
+  bodyweightKg?: number | null
+): Record<string, ExerciseHistoryAndPB> {
+  const completedSessions = sessions.filter((s) => s.status === 'completed');
+  const aggregated = aggregateCompletedSessions(completedSessions, undefined, bodyweightKg);
+
+  const out: Record<string, ExerciseHistoryAndPB> = {};
+  for (const ex of exercises) {
+    out[ex.id] = aggregated.get(ex.id) ?? { ...EMPTY_EXERCISE_HISTORY, historyPoints: [] };
+  }
+  return out;
 }
 
 export async function getAllExercisesHistoryAndPB(
-  exercises: Exercise[]
+  exercises: Exercise[],
+  bodyweightKg?: number | null
 ): Promise<Record<string, ExerciseHistoryAndPB>> {
   const completedSessions = await db.sessions
     .where('status')
     .equals('completed')
     .toArray();
 
-  const entries = await Promise.all(
-    exercises.map(async (ex) => {
-      const info = await getExerciseHistoryAndPB(ex.id, completedSessions);
-      return [ex.id, info] as const;
-    })
-  );
-
-  return Object.fromEntries(entries);
+  return computeAllExercisesHistoryAndPB(exercises, completedSessions, bodyweightKg);
 }
 
 async function buildExerciseBlock(
@@ -435,7 +467,8 @@ export async function swapExerciseInSessionBlock(
   sessionId: string,
   blockId: string,
   targetQueryOrExerciseId: string,
-  overrideUnilateral?: boolean
+  overrideUnilateral?: boolean,
+  defaultRestSeconds?: number
 ): Promise<WorkoutSession> {
   return db.transaction('rw', db.exercises, db.sessions, async () => {
     const session = await db.sessions.get(sessionId);
@@ -466,6 +499,7 @@ export async function swapExerciseInSessionBlock(
       swappedFromExerciseId:
         currentBlock.swappedFromExerciseId ?? currentBlock.exerciseId,
       fallbackSetCount,
+      defaultRestSeconds,
     });
 
     const updatedBlocks = [...session.blocks];
@@ -691,7 +725,8 @@ export async function removeSetFromBlock(
 export async function addExerciseBlockToSession(
   sessionId: string,
   targetQueryOrExerciseId: string,
-  overrideUnilateral?: boolean
+  overrideUnilateral?: boolean,
+  defaultRestSeconds?: number
 ): Promise<WorkoutSession> {
   return db.transaction('rw', db.exercises, db.sessions, async () => {
     const session = await db.sessions.get(sessionId);
@@ -711,6 +746,7 @@ export async function addExerciseBlockToSession(
 
     const newBlock = await buildExerciseBlock(exercise, {
       overrideUnilateral,
+      defaultRestSeconds,
     });
 
     const updatedBlocks = [...session.blocks, newBlock];

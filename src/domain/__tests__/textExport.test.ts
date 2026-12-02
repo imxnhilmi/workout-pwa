@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatExerciseBlockLine, formatSessionAsText } from '../textExport';
+import { toLocalDateKey } from '../workoutMetrics';
 
 describe('Plain-text note log exporter', () => {
   it('formats standard bilateral, plate_per_side leg press, assisted_bw, and unilateral sets', () => {
@@ -120,5 +121,70 @@ describe('Plain-text note log exporter', () => {
     expect(text).toContain('Lower Session — 2026-11-13');
     expect(text).toContain('- Free-Weight 45° Leg Press: 65 kg/side (197 kg total) x 8, 8 (fail)');
     expect(text).toContain('Great quad pump today.');
+  });
+
+  it('does not include uncompleted sets in plain-text block exports', () => {
+    expect(
+      formatExerciseBlockLine({
+        id: 'b-skip',
+        exerciseId: 'pec-fly-machine',
+        exerciseName: 'Pec Fly Machine',
+        loadMode: 'standard',
+        isUnilateral: false,
+        targetRepMax: 8,
+        restSeconds: 120,
+        sets: [
+          { id: 's1', setNumber: 1, tag: 'rir1', weightKg: 60, reps: 8, completed: false },
+          { id: 's2', setNumber: 2, tag: 'fail', weightKg: 60, reps: 8, completed: false },
+        ],
+      })
+    ).toBe('- Pec Fly Machine: (no working sets)');
+  });
+
+  it('formats plain-text exports in lb when weightUnit is lb and uses local date in session header', () => {
+    const localMidnight = new Date(2026, 10, 14, 0, 30, 0); // 00:30 local time
+    const expectedLocalDate = toLocalDateKey(localMidnight);
+
+    const text = formatSessionAsText(
+      {
+        id: 'sess-lb',
+        templateId: 'upper',
+        title: 'Upper Session',
+        startedAt: localMidnight.toISOString(),
+        completedAt: localMidnight.toISOString(),
+        status: 'completed',
+        blocks: [
+          {
+            id: 'b1',
+            exerciseId: 'cable-chest-press',
+            exerciseName: 'Cable Chest Press',
+            loadMode: 'standard',
+            isUnilateral: false,
+            targetRepMax: 8,
+            restSeconds: 120,
+            sets: [
+              { id: 's1', setNumber: 1, tag: 'fail', weightKg: 50, reps: 8, completed: true },
+            ],
+          },
+          {
+            id: 'b2',
+            exerciseId: 'assisted-pull-up-machine',
+            exerciseName: 'Assisted Pull-Up Machine',
+            loadMode: 'assisted_bw',
+            isUnilateral: false,
+            targetRepMax: 8,
+            restSeconds: 120,
+            sets: [
+              { id: 's2', setNumber: 1, tag: 'fail', weightKg: 20, reps: 8, completed: true },
+            ],
+          },
+        ],
+      },
+      'lb'
+    );
+
+    expect(text).toContain(`Upper Session — ${expectedLocalDate}`);
+    expect(text).toContain('- Cable Chest Press: 110.2 lb x 8 (fail)');
+    expect(text).toContain('- Assisted Pull-Up Machine: BW - 44.1 lb x 8 (fail)');
   });
 });

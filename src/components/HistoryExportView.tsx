@@ -1,35 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ClipboardCheck, Copy, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
-import { computeTotalWeightKg } from '../domain/calculations';
+import { computeSessionVolumeKg } from '../domain/calculations';
 import { formatSessionAsText } from '../domain/textExport';
 import { formatVolume, formatWeight, type WeightUnit } from '../domain/units';
+import { formatIsoAsLocalDate } from '../domain/workoutMetrics';
 import { copyTextSafely } from '../services/clipboard';
 import type { WorkoutExerciseBlock, WorkoutSession } from '../types/workout';
 
 interface HistoryExportViewProps {
   sessions: WorkoutSession[];
   weightUnit?: WeightUnit;
+  bodyweightKg?: number | null;
   onSessionsChanged: () => Promise<void> | void;
-}
-
-function computeSessionVolumeKg(session: WorkoutSession): number {
-  let vol = 0;
-  for (const block of session.blocks) {
-    const workingSets = block.sets.filter((s) => s.completed && s.tag !== 'warmup');
-    for (const set of workingSets) {
-      const totalLoad = computeTotalWeightKg(
-        set.weightKg,
-        block.loadMode,
-        block.baseSledKg
-      );
-      const reps = block.isUnilateral
-        ? ((set.repsLeft ?? 0) + (set.repsRight ?? 0)) / 2
-        : (set.reps ?? 0);
-      vol += totalLoad * reps;
-    }
-  }
-  return vol;
 }
 
 function formatDurationBadge(session: WorkoutSession): string {
@@ -49,26 +32,33 @@ function formatBlockQuickSummary(
   weightUnit: WeightUnit
 ): string {
   const working = block.sets.filter((s) => s.completed && s.tag !== 'warmup');
-  const sets = working.length > 0 ? working : block.sets.filter((s) => s.tag !== 'warmup');
-  if (sets.length === 0) return 'No working sets';
-  const topWeightKg = Math.max(...sets.map((s) => s.weightKg));
+  if (working.length === 0) return 'No working sets';
+  const topWeightKg =
+    block.loadMode === 'assisted_bw'
+      ? Math.min(...working.map((s) => s.weightKg))
+      : Math.max(...working.map((s) => s.weightKg));
   const suffix =
     block.loadMode === 'plate_per_side' || block.loadMode === 'per_side_only'
       ? '/side'
       : '';
-  const repsList = sets
+  const repsList = working
     .map((s) =>
       block.isUnilateral
         ? `${s.repsLeft ?? 0}/${s.repsRight ?? 0}`
         : String(s.reps ?? 0)
     )
     .join(',');
-  return `${sets.length}×${repsList} @ ${formatWeight(topWeightKg, weightUnit, suffix)}`;
+  const weightDisplay =
+    block.loadMode === 'assisted_bw'
+      ? `BW - ${formatWeight(topWeightKg, weightUnit)}`
+      : formatWeight(topWeightKg, weightUnit, suffix);
+  return `${working.length}×${repsList} @ ${weightDisplay}`;
 }
 
 export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
   sessions,
   weightUnit = 'kg',
+  bodyweightKg,
   onSessionsChanged,
 }) => {
   const [expandedId, setExpandedId] = useState<string | null | undefined>(undefined);
@@ -113,7 +103,7 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
   };
 
   const handleCopy = async (session: WorkoutSession) => {
-    const formatted = formatSessionAsText(session);
+    const formatted = formatSessionAsText(session, weightUnit);
     const copied = await copyTextSafely(formatted);
     if (!copied) {
       setErrorMessage('Unable to copy to clipboard in this browser.');
@@ -191,14 +181,14 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
         <div className="space-y-3">
           {completedSessions.map((session) => {
             const isExpanded = activeExpandedId === session.id;
-            const plainText = formatSessionAsText(session);
-            const dateStr = (session.completedAt ?? session.startedAt ?? '').slice(0, 10);
+            const plainText = formatSessionAsText(session, weightUnit);
+            const dateStr = formatIsoAsLocalDate(session.completedAt ?? session.startedAt);
             const totalWorkingSets = session.blocks.reduce(
               (acc, block) =>
                 acc + block.sets.filter((s) => s.completed && s.tag !== 'warmup').length,
               0
             );
-            const totalVolKg = computeSessionVolumeKg(session);
+            const totalVolKg = computeSessionVolumeKg(session, bodyweightKg);
             const durationStr = formatDurationBadge(session);
             const badgeCode = (session.title || 'CU').trim().slice(0, 2).toUpperCase();
             const isConfirming = confirmDeleteId === session.id;

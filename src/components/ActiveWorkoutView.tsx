@@ -12,8 +12,8 @@ import {
   addExerciseBlockToSession,
   addSetToBlock,
   completeWorkoutSession,
+  computeAllExercisesHistoryAndPB,
   db,
-  getAllExercisesHistoryAndPB,
   removeSetFromBlock,
   setBlockUnilateralMode,
   startSessionFromTemplate,
@@ -49,6 +49,9 @@ interface ActiveWorkoutViewProps {
   sessions?: WorkoutSession[];
   weightUnit?: WeightUnit;
   defaultRestSeconds?: number;
+  bodyweightKg?: number | null;
+  onStartRestTimer?: (seconds: number, exerciseName?: string) => void;
+  onClearRestTimer?: () => void;
   onDraftSessionNotesChange?: (sessionId: string, nextNotes: string) => void;
   onSessionUpdated: (immediate?: boolean) => Promise<void> | void;
 }
@@ -79,6 +82,28 @@ function formatElapsed(startedAt: string, nowMs: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+const EMPTY_STATS_INFO: ExerciseHistoryAndPB = {
+  readyToProgress: false,
+  historyPoints: [],
+};
+
+const SessionElapsedTimer: React.FC<{ startedAt: string }> = ({ startedAt }) => {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+
+  return (
+    <span className="inline-flex items-center gap-1.5 font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+      {formatElapsed(startedAt, nowMs)}
+    </span>
+  );
+};
+
 export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   activeSession,
   exercises,
@@ -86,6 +111,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   sessions = [],
   weightUnit = 'kg',
   defaultRestSeconds,
+  bodyweightKg,
+  onStartRestTimer,
+  onClearRestTimer,
   onDraftSessionNotesChange,
   onSessionUpdated,
 }) => {
@@ -95,22 +123,22 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     block?: WorkoutExerciseBlock;
   }>({ isOpen: false, mode: 'swap' });
 
-  const [timerRemaining, setTimerRemaining] = useState<number | null>(null);
-  const [timerTotal, setTimerTotal] = useState<number>(defaultRestSeconds ?? 120);
-  const [timerExerciseName, setTimerExerciseName] = useState<string | undefined>(undefined);
+  const [localTimerRemaining, setLocalTimerRemaining] = useState<number | null>(null);
+  const [localTimerTotal, setLocalTimerTotal] = useState<number>(defaultRestSeconds ?? 120);
+  const [localTimerExerciseName, setLocalTimerExerciseName] = useState<string | undefined>(
+    undefined
+  );
 
   const [sessionNotes, setSessionNotes] = useState<string>(
     activeSession?.sessionNotes ?? ''
   );
   const [recentlyCompleted, setRecentlyCompleted] = useState<WorkoutSession | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [statsMap, setStatsMap] = useState<Record<string, ExerciseHistoryAndPB>>({});
   const [readyOnly, setReadyOnly] = useState(false);
   const [collapsedSplits, setCollapsedSplits] = useState<Record<string, boolean>>({});
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const copiedTimerRef = useRef<number | null>(null);
   const notesTimerRef = useRef<number | null>(null);
@@ -118,17 +146,28 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const onSessionUpdatedRef = useRef(onSessionUpdated);
   onSessionUpdatedRef.current = onSessionUpdated;
 
+  const startTimer = (seconds: number, exerciseName?: string) => {
+    if (onStartRestTimer) {
+      onStartRestTimer(seconds, exerciseName);
+      return;
+    }
+    setLocalTimerTotal(seconds);
+    setLocalTimerRemaining(seconds);
+    setLocalTimerExerciseName(exerciseName);
+  };
+
+  const clearTimer = () => {
+    if (onClearRestTimer) {
+      onClearRestTimer();
+      return;
+    }
+    setLocalTimerRemaining(null);
+  };
+
   useEffect(() => {
     setSessionNotes(activeSession?.sessionNotes ?? '');
     setConfirmDiscard(false);
   }, [activeSession?.id, activeSession?.sessionNotes]);
-
-  useEffect(() => {
-    if (!activeSession) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [activeSession?.id]);
 
   useEffect(() => {
     if (!confirmDiscard) return;
@@ -154,19 +193,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-    getAllExercisesHistoryAndPB(exercises)
-      .then((map) => {
-        if (mounted) {
-          setStatsMap(map);
-        }
-      })
-      .catch(() => { });
-    return () => {
-      mounted = false;
-    };
-  }, [exercises, sessions, activeSession?.id]);
+  const statsMap = useMemo(
+    () => computeAllExercisesHistoryAndPB(exercises, sessions, bodyweightKg),
+    [exercises, sessions, bodyweightKg]
+  );
 
   const exerciseMap = useMemo(
     () => new Map(exercises.map((e) => [e.id, e])),
@@ -293,9 +323,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       const block = activeSession.blocks.find((b) => b.id === blockId);
       await updateSetInBlock(activeSession.id, blockId, setId, patch);
       if (triggerTimerSeconds !== undefined) {
-        setTimerTotal(triggerTimerSeconds);
-        setTimerRemaining(triggerTimerSeconds);
-        setTimerExerciseName(block?.exerciseName);
+        startTimer(triggerTimerSeconds, block?.exerciseName);
       }
       await onSessionUpdated();
     });
@@ -327,13 +355,15 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         activeSession.id,
         swapModalState.block.id,
         targetQueryOrExerciseId,
-        overrideUnilateral
+        overrideUnilateral,
+        defaultRestSeconds
       );
     } else {
       await addExerciseBlockToSession(
         activeSession.id,
         targetQueryOrExerciseId,
-        overrideUnilateral
+        overrideUnilateral,
+        defaultRestSeconds
       );
     }
     await onSessionUpdated();
@@ -353,7 +383,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           activeSession.id,
           sessionNotes.trim() || undefined
         );
-        setTimerRemaining(null);
+        clearTimer();
         setRecentlyCompleted(completed);
         await onSessionUpdated(true);
       });
@@ -378,7 +408,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     try {
       await runSafely(async () => {
         await db.sessions.delete(activeSession.id);
-        setTimerRemaining(null);
+        clearTimer();
         await onSessionUpdated(true);
       });
     } finally {
@@ -387,7 +417,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   };
 
   const handleCopyText = async (session: WorkoutSession) => {
-    const text = formatSessionAsText(session);
+    const text = formatSessionAsText(session, weightUnit);
     const copied = await copyTextSafely(text);
     if (!copied) {
       setActionError('Unable to copy to clipboard in this browser.');
@@ -486,7 +516,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               </button>
             </div>
             <pre className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850 p-3.5 font-mono text-xs leading-relaxed text-slate-800 dark:text-zinc-200 whitespace-pre-wrap">
-              {formatSessionAsText(recentlyCompleted)}
+              {formatSessionAsText(recentlyCompleted, weightUnit)}
             </pre>
           </section>
         )}
@@ -737,10 +767,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                 {activeSession.title}
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
-                <span className="inline-flex items-center gap-1.5 font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  {formatElapsed(activeSession.startedAt, nowMs)}
-                </span>
+                <SessionElapsedTimer startedAt={activeSession.startedAt} />
                 <span>·</span>
                 <span>
                   Sets completed:{' '}
@@ -792,7 +819,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               block={block}
               weightUnit={weightUnit}
               defaultIncrementKg={ex?.defaultIncrementKg ?? 2.5}
-              historyInfo={statsMap[block.exerciseId]}
+              historyInfo={statsMap[block.exerciseId] ?? EMPTY_STATS_INFO}
               onOpenSwap={(targetBlock) =>
                 setSwapModalState({ isOpen: true, mode: 'swap', block: targetBlock })
               }
@@ -849,16 +876,18 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         onSelectExercise={handleSelectSwapOrAdd}
       />
 
-      <RestTimerBar
-        remainingSeconds={timerRemaining}
-        totalSeconds={timerTotal}
-        exerciseName={timerExerciseName}
-        onUpdateRemaining={setTimerRemaining}
-        onSelectPreset={(preset) => {
-          setTimerTotal(preset);
-          setTimerRemaining(preset);
-        }}
-      />
+      {!onStartRestTimer && (
+        <RestTimerBar
+          remainingSeconds={localTimerRemaining}
+          totalSeconds={localTimerTotal}
+          exerciseName={localTimerExerciseName}
+          onUpdateRemaining={setLocalTimerRemaining}
+          onSelectPreset={(preset) => {
+            setLocalTimerTotal(preset);
+            setLocalTimerRemaining(preset);
+          }}
+        />
+      )}
     </div>
   );
 };
