@@ -16,6 +16,7 @@ import type { WeightUnit } from '../domain/units';
 import {
   buildWorkoutCalendarMonth,
   computeWeeklyWorkoutSummary,
+  computeWeekStreak,
 } from '../domain/workoutMetrics';
 import {
   loginWithEmail,
@@ -111,6 +112,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     () => computeWeeklyWorkoutSummary(sessions, WEEKLY_TARGET),
     [sessions]
   );
+
+  const weekStreak = useMemo(() => computeWeekStreak(sessions), [sessions]);
 
   const calendarMonth = useMemo(
     () => buildWorkoutCalendarMonth(sessions, calendarCursor.year, calendarCursor.monthIndex),
@@ -320,9 +323,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {weekly.sessionsThisWeek} of {WEEKLY_TARGET} sessions completed
           </p>
         </div>
-        <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-          {weekly.completionPct}%
-        </span>
+        <div className="flex items-center gap-1.5">
+          {weekStreak.bestWeeks > 0 && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-amber-200/70 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-1 font-mono text-xs font-bold text-amber-700 dark:text-amber-400 tabular-nums"
+              title={`Current: ${weekStreak.currentWeeks}w · Best: ${weekStreak.bestWeeks}w`}
+            >
+              <span aria-hidden="true">🔥</span>
+              <span>{weekStreak.currentWeeks}w</span>
+              {weekStreak.bestWeeks > weekStreak.currentWeeks && (
+                <span className="text-[10px] font-semibold opacity-75">
+                  (best {weekStreak.bestWeeks}w)
+                </span>
+              )}
+            </span>
+          )}
+          <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+            {weekly.completionPct}%
+          </span>
+        </div>
       </div>
       <div className="grid grid-cols-7 gap-1.5 text-center">
         {DAY_LABELS.map((label, idx) => (

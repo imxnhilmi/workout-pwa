@@ -234,6 +234,80 @@ export function toLocalDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+export interface WeekStreakSummary {
+  currentWeeks: number;
+  bestWeeks: number;
+  trainedThisWeek: boolean;
+}
+
+const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+
+function toLocalMondayWeekIndex(date: Date): number {
+  const dayOfWeek = date.getDay(); // 0=Sun..6=Sat
+  const offsetToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const monday = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate() - offsetToMonday
+  );
+  // Use Date.UTC on local Y/M/D so DST transitions never shift week boundaries
+  const utcMondayMs = Date.UTC(
+    monday.getFullYear(),
+    monday.getMonth(),
+    monday.getDate()
+  );
+  return Math.floor(utcMondayMs / MS_PER_WEEK);
+}
+
+export function computeWeekStreak(
+  sessions: WorkoutSession[],
+  now: Date = new Date()
+): WeekStreakSummary {
+  const activeWeekIndices = new Set<number>();
+
+  for (const session of sessions) {
+    if (session.status !== 'completed') continue;
+    const iso = session.completedAt ?? session.startedAt;
+    if (!iso) continue;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) continue;
+    activeWeekIndices.add(toLocalMondayWeekIndex(d));
+  }
+
+  if (activeWeekIndices.size === 0) {
+    return { currentWeeks: 0, bestWeeks: 0, trainedThisWeek: false };
+  }
+
+  const currentWeekIndex = toLocalMondayWeekIndex(now);
+  const trainedThisWeek = activeWeekIndices.has(currentWeekIndex);
+
+  let currentWeeks = 0;
+  let cursor = trainedThisWeek
+    ? currentWeekIndex
+    : activeWeekIndices.has(currentWeekIndex - 1)
+      ? currentWeekIndex - 1
+      : null;
+
+  while (cursor !== null && activeWeekIndices.has(cursor)) {
+    currentWeeks += 1;
+    cursor -= 1;
+  }
+
+  const sortedWeeks = [...activeWeekIndices].sort((a, b) => a - b);
+  let bestWeeks = 1;
+  let running = 1;
+  for (let i = 1; i < sortedWeeks.length; i++) {
+    if (sortedWeeks[i] === sortedWeeks[i - 1] + 1) {
+      running += 1;
+      if (running > bestWeeks) bestWeeks = running;
+    } else {
+      running = 1;
+    }
+  }
+
+  return { currentWeeks, bestWeeks, trainedThisWeek };
+}
+
 export function buildWorkoutCalendarMonth(
   sessions: WorkoutSession[],
   year: number,

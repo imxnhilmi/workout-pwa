@@ -5,6 +5,7 @@ import {
   buildWorkoutCalendarMonth,
   computeMuscleRecovery,
   computeWeeklyWorkoutSummary,
+  computeWeekStreak,
 } from '../workoutMetrics';
 
 function makeCompletedSession(
@@ -157,5 +158,48 @@ describe('workoutMetrics', () => {
     expect(dec.days[1].sessions).toHaveLength(2); // Dec 2
     expect(dec.days[1].isToday).toBe(true);
     expect(dec.days[2].sessions).toHaveLength(0); // Dec 3
+  });
+
+  it('computes consecutive week streaks and preserves streak until the current week ends', () => {
+    const now = new Date(2026, 11, 2, 12, 0, 0); // Wed Dec 2, 2026 (week of Nov 30)
+
+    expect(computeWeekStreak([], now)).toEqual({
+      currentWeeks: 0,
+      bestWeeks: 0,
+      trainedThisWeek: false,
+    });
+
+    // Trained last week (Nov 28), week before (Nov 18), and 3 weeks ago (Nov 10) -> 3w streak alive!
+    // Plus an older isolated 4-week run in Oct (Oct 2, Oct 10, Oct 17, Oct 24 -> wait Oct 26 is same week as Oct 28 -> 4w!)
+    const sessions: WorkoutSession[] = [
+      makeCompletedSession('s-nov28', 'upper', 'incline-db-chest-press', new Date(2026, 10, 28, 9, 0).toISOString(), 3),
+      makeCompletedSession('s-nov18', 'upper', 'incline-db-chest-press', new Date(2026, 10, 18, 9, 0).toISOString(), 3),
+      makeCompletedSession('s-nov10', 'lower', 'free-weight-45-leg-press', new Date(2026, 10, 10, 9, 0).toISOString(), 3),
+    ];
+
+    const aliveStreak = computeWeekStreak(sessions, now);
+    expect(aliveStreak.currentWeeks).toBe(3);
+    expect(aliveStreak.bestWeeks).toBe(3);
+    expect(aliveStreak.trainedThisWeek).toBe(false);
+
+    // Adding a workout this week extends the streak to 4w
+    const withThisWeek = [
+      ...sessions,
+      makeCompletedSession('s-dec2', 'arms', 'cable-hammer-curls', new Date(2026, 11, 2, 9, 0).toISOString(), 3),
+    ];
+    const activeStreak = computeWeekStreak(withThisWeek, now);
+    expect(activeStreak.currentWeeks).toBe(4);
+    expect(activeStreak.bestWeeks).toBe(4);
+    expect(activeStreak.trainedThisWeek).toBe(true);
+
+    // If a week was missed (only older sessions from Oct), current streak is 0 while bestWeeks is retained
+    const olderOnly: WorkoutSession[] = [
+      makeCompletedSession('s-oct02', 'arms', 'cable-hammer-curls', new Date(2026, 9, 2, 9, 0).toISOString(), 3),
+      makeCompletedSession('s-oct10', 'lower', 'free-weight-45-leg-press', new Date(2026, 9, 10, 9, 0).toISOString(), 3),
+    ];
+    const brokenStreak = computeWeekStreak(olderOnly, now);
+    expect(brokenStreak.currentWeeks).toBe(0);
+    expect(brokenStreak.bestWeeks).toBe(2);
+    expect(brokenStreak.trainedThisWeek).toBe(false);
   });
 });

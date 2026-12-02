@@ -12,6 +12,7 @@ import {
   writeStoredWeightUnit,
   type WeightUnit,
 } from './domain/units';
+import { computeWeekStreak } from './domain/workoutMetrics';
 import {
   fetchAuthSession,
   getLastSignedInUserId,
@@ -266,17 +267,8 @@ export default function App() {
 
   const activeSession = sessions.find((s) => s.status === 'active');
 
-  // Distinct completed training days for compact header badge
-  const loggedDaysCount = useMemo(() => {
-    const days = new Set<string>();
-    for (const s of sessions) {
-      if (s.status === 'completed') {
-        const d = (s.completedAt ?? s.startedAt ?? '').slice(0, 10);
-        if (d) days.add(d);
-      }
-    }
-    return days.size;
-  }, [sessions]);
+  // Consecutive active training weeks for compact header streak badge
+  const weekStreak = useMemo(() => computeWeekStreak(sessions), [sessions]);
 
   const userInitial = useMemo(() => {
     if (!authUser) return null;
@@ -316,13 +308,18 @@ export default function App() {
               </button>
             ) : (
               <>
-                {loggedDaysCount > 0 && (
+                {weekStreak.currentWeeks > 0 && (
                   <div
                     className="inline-flex items-center gap-1 rounded-full border border-amber-200/70 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-1.5 font-mono text-xs font-bold text-amber-700 dark:text-amber-400"
-                    title={`${loggedDaysCount} training days logged`}
+                    title={
+                      weekStreak.bestWeeks > weekStreak.currentWeeks
+                        ? `${weekStreak.currentWeeks}-week streak (Best: ${weekStreak.bestWeeks}w)`
+                        : `${weekStreak.currentWeeks}-week streak`
+                    }
+                    aria-label={`${weekStreak.currentWeeks} week streak`}
                   >
                     <span aria-hidden="true">🔥</span>
-                    <span className="tabular-nums">{loggedDaysCount}d</span>
+                    <span className="tabular-nums">{weekStreak.currentWeeks}w</span>
                   </div>
                 )}
 
