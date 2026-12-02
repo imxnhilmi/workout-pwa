@@ -76,6 +76,9 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Start Lower Session/i)).toBeInTheDocument();
+      expect(screen.getByText(/Sets Logged/i)).toBeInTheDocument();
+      expect(screen.getByText(/Weekly sessions/i)).toBeInTheDocument();
+      expect(screen.getByText(/Muscle Recovery/i)).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByText(/Start Lower Session/i));
@@ -183,6 +186,9 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Start Lower Session/i)).toBeInTheDocument();
+      expect(screen.getByText(/Sets Logged/i)).toBeInTheDocument();
+      expect(screen.getByText(/Weekly sessions/i)).toBeInTheDocument();
+      expect(screen.getByText(/Muscle Recovery/i)).toBeInTheDocument();
     });
 
     // Confirm Backup tab has been removed

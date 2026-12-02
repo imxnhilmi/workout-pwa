@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
+  CalendarCheck,
   CheckCircle2,
   ChevronDown,
   ClipboardCheck,
   Copy,
+  Layers,
   Play,
   Plus,
   Trash2,
@@ -25,6 +28,10 @@ import {
 import { MAX_NOTES_LENGTH } from '../domain/backupValidation';
 import { formatSessionAsText } from '../domain/textExport';
 import { formatWeight, type WeightUnit } from '../domain/units';
+import {
+  computeMuscleRecovery,
+  computeWeeklyWorkoutSummary,
+} from '../domain/workoutMetrics';
 import { copyTextSafely } from '../services/clipboard';
 import type {
   Exercise,
@@ -144,7 +151,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         pendingNotesRef.current = null;
         void updateSessionNotes(sessionId, notes)
           .then(() => onSessionUpdatedRef.current())
-          .catch(() => {});
+          .catch(() => { });
       }
     };
   }, []);
@@ -157,7 +164,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           setStatsMap(map);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       mounted = false;
     };
@@ -199,6 +206,16 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     [sessions]
   );
 
+  const weeklySummary = useMemo(
+    () => computeWeeklyWorkoutSummary(sessions, 4),
+    [sessions]
+  );
+
+  const muscleRecovery = useMemo(
+    () => computeMuscleRecovery(sessions, exercises),
+    [sessions, exercises]
+  );
+
   const runSafely = async (action: () => Promise<void>) => {
     setActionError(null);
     try {
@@ -217,7 +234,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     onDraftSessionNotesChange?.(sessionId, capped);
     pendingNotesRef.current = { sessionId, notes: capped };
 
-    void updateSessionNotes(sessionId, capped).catch(() => {});
+    void updateSessionNotes(sessionId, capped).catch(() => { });
 
     if (notesTimerRef.current !== null) {
       window.clearTimeout(notesTimerRef.current);
@@ -401,28 +418,28 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       subtitle: string;
       exerciseIds: string[];
     }> = [
-      {
-        id: 'upper',
-        title: 'Upper',
-        buttonLabel: 'Start Upper Session',
-        subtitle: 'Chest, back, delts, and triceps',
-        exerciseIds: upperTemplate?.defaultExerciseIds ?? [],
-      },
-      {
-        id: 'lower',
-        title: 'Lower',
-        buttonLabel: 'Start Lower Session',
-        subtitle: 'Leg press, hamstrings, quads, hips, calves, and lower back',
-        exerciseIds: lowerTemplate?.defaultExerciseIds ?? [],
-      },
-      {
-        id: 'arms',
-        title: 'Arms',
-        buttonLabel: 'Start Arms Session',
-        subtitle: 'Triceps, biceps, lateral delts, and forearms',
-        exerciseIds: armsTemplate?.defaultExerciseIds ?? [],
-      },
-    ];
+        {
+          id: 'upper',
+          title: 'Upper',
+          buttonLabel: 'Start Upper Session',
+          subtitle: 'Chest, back, delts, and triceps',
+          exerciseIds: upperTemplate?.defaultExerciseIds ?? [],
+        },
+        {
+          id: 'lower',
+          title: 'Lower',
+          buttonLabel: 'Start Lower Session',
+          subtitle: 'Leg press, hamstrings, quads, hips, calves, and lower back',
+          exerciseIds: lowerTemplate?.defaultExerciseIds ?? [],
+        },
+        {
+          id: 'arms',
+          title: 'Arms',
+          buttonLabel: 'Start Arms Session',
+          subtitle: 'Triceps, biceps, lateral delts, and forearms',
+          exerciseIds: armsTemplate?.defaultExerciseIds ?? [],
+        },
+      ];
 
     // Put the "Up next" hero card at the top of the stack
     const orderedCards = [...baseCards].sort((a, b) =>
@@ -491,11 +508,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               aria-pressed={readyOnly}
               aria-label={`Filter ready lifts (${readyToProgressCount})`}
               onClick={() => setReadyOnly((prev) => !prev)}
-              className={`shrink-0 min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all active:scale-95 ${
-                readyOnly
-                  ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-obsidian-950 border-emerald-600 dark:border-emerald-500 shadow-sm'
-                  : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-              }`}
+              className={`shrink-0 min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all active:scale-95 ${readyOnly
+                ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-obsidian-950 border-emerald-600 dark:border-emerald-500 shadow-sm'
+                : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                }`}
             >
               <span className="font-bold">↗</span>
               <span className="font-mono font-bold tabular-nums">{readyToProgressCount}</span>
@@ -511,6 +527,128 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             </div>
           </div>
         </header>
+
+        {/* Weekly Overview & Muscle Recovery Cards */}
+        <section aria-label="Weekly summary and muscle recovery" className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            {/* Sets Logged This Week Card */}
+            <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 p-3.5 shadow-sm shadow-slate-900/[0.03]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                  Sets Logged
+                </span>
+                <Layers className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span className="font-mono text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white tabular-nums">
+                  {weeklySummary.setsLoggedThisWeek}
+                </span>
+                <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">
+                  this week
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-400 dark:text-zinc-500">
+                Completed working sets
+              </p>
+            </div>
+
+            {/* Weekly Sessions (-/4) Card */}
+            <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 p-3.5 shadow-sm shadow-slate-900/[0.03]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                  Weekly sessions
+                </span>
+                <CalendarCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1 font-mono tabular-nums">
+                <span className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                  {weeklySummary.sessionsThisWeek}
+                </span>
+                <span className="text-sm font-bold text-slate-400 dark:text-zinc-500">
+                  /{weeklySummary.weeklyTarget}
+                </span>
+              </div>
+              <div
+                className="mt-2 grid grid-cols-4 gap-1"
+                aria-label={`${weeklySummary.sessionsThisWeek} of ${weeklySummary.weeklyTarget} weekly sessions completed`}
+              >
+                {Array.from({ length: weeklySummary.weeklyTarget }, (_, idx) => (
+                  <div
+                    key={idx}
+                    className={`h-1.5 rounded-full transition-colors ${
+                      idx < weeklySummary.sessionsThisWeek
+                        ? 'bg-emerald-500'
+                        : 'bg-slate-200 dark:bg-zinc-800'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Muscle Recovery Card */}
+          <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 p-3.5 shadow-sm shadow-slate-900/[0.03]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Activity className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                  Muscle Recovery
+                </h2>
+              </div>
+              <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {muscleRecovery.filter((m) => m.status === 'ready').length}/
+                {muscleRecovery.length} ready
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-2.5">
+              {muscleRecovery.map((item) => {
+                const barClass =
+                  item.status === 'ready'
+                    ? 'bg-emerald-500'
+                    : item.status === 'recovering'
+                      ? 'bg-amber-400'
+                      : 'bg-rose-500';
+                const statusTextClass =
+                  item.status === 'ready'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : item.status === 'recovering'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-rose-600 dark:text-rose-400';
+
+                return (
+                  <div
+                    key={item.category}
+                    className="rounded-xl bg-slate-50 dark:bg-obsidian-850/80 p-2.5"
+                  >
+                    <div className="flex items-baseline justify-between gap-1">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {item.label}
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-slate-700 dark:text-zinc-300 tabular-nums">
+                        {item.recoveryPct}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-zinc-800">
+                      <div
+                        className={`h-full rounded-full transition-all ${barClass}`}
+                        style={{ width: `${item.recoveryPct}%` }}
+                      />
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px]">
+                      <span className={`font-semibold ${statusTextClass}`}>
+                        {item.statusLabel}
+                      </span>
+                      <span className="truncate font-mono text-slate-400 dark:text-zinc-500">
+                        {item.hoursSinceLastTrained === null ? '—' : item.lastTrainedLabel}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
 
         {/* Splits Stack */}
         <div className="space-y-4">
@@ -634,9 +772,8 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                     onClick={() =>
                       setCollapsedSplits((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
                     }
-                    className={`w-10 h-10 -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 transition-transform ${
-                      isCollapsed ? '-rotate-90' : ''
-                    }`}
+                    className={`w-10 h-10 -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 transition-transform ${isCollapsed ? '-rotate-90' : ''
+                      }`}
                   >
                     <ChevronDown className="h-4 w-4" strokeWidth={2.4} />
                   </button>
@@ -736,11 +873,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void handleDiscardClick()}
-              className={`app-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-60 ${
-                confirmDiscard
-                  ? 'border-rose-500 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300'
-                  : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 text-slate-600 dark:text-zinc-300 hover:text-rose-600'
-              }`}
+              className={`app-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-60 ${confirmDiscard
+                ? 'border-rose-500 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 text-slate-600 dark:text-zinc-300 hover:text-rose-600'
+                }`}
               title={
                 confirmDiscard
                   ? 'Tap again to permanently discard session'
