@@ -29,6 +29,9 @@ export interface SupabaseSyncResult {
 const VALID_USER_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 
+export const NORMALIZED_PUSH_RPC = 'sync_push_normalized_workout_state';
+export const NORMALIZED_PULL_RPC = 'sync_pull_normalized_workout_state';
+
 export function resolveSupabaseConfig(
   env: Record<string, string | undefined>
 ): SupabaseEnvConfig | null {
@@ -114,6 +117,25 @@ export function getSupabaseStatusFromEnv(
   };
 }
 
+function isMissingRpcOrTableError(status: number, errText: string): boolean {
+  return (
+    status === 404 ||
+    errText.includes('PGRST202') ||
+    errText.includes('PGRST205') ||
+    errText.includes('does not exist')
+  );
+}
+
+function isRlsOrPermissionError(status: number, errText: string): boolean {
+  return (
+    status === 401 ||
+    status === 403 ||
+    errText.includes('42501') ||
+    errText.includes('row-level security') ||
+    errText.includes('permission denied')
+  );
+}
+
 export async function pushSnapshotToSupabase(
   env: Record<string, string | undefined>,
   payload: unknown,
@@ -144,41 +166,35 @@ export async function pushSnapshotToSupabase(
     };
   }
 
-  const now = new Date().toISOString();
-  const endpoint = `${config.url}/rest/v1/workout_snapshots?on_conflict=id`;
+  const endpoint = `${config.url}/rest/v1/rpc/${NORMALIZED_PUSH_RPC}`;
 
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: buildSupabaseHeaders(config.apiKey, auth.accessToken, {
-        Prefer: 'resolution=merge-duplicates,return=minimal',
-      }),
-      body: JSON.stringify({
-        id: auth.userId,
-        payload,
-        updated_at: now,
-      }),
+      headers: buildSupabaseHeaders(config.apiKey, auth.accessToken),
+      body: JSON.stringify({ p_payload: payload }),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      console.error('[supabaseSync] push failed', {
+      console.error('[supabaseSync] normalized push failed', {
         status: res.status,
         detail: errText.slice(0, 300),
       });
-      if (res.status === 401 || res.status === 403 || errText.includes('row-level security')) {
+      if (isRlsOrPermissionError(res.status, errText)) {
         return {
           ok: false,
           code: 'RLS_BLOCKED',
           message: 'Cloud sync write was rejected by storage policy.',
         };
       }
-      if (res.status === 404 || errText.includes('PGRST205') || errText.includes('does not exist')) {
+      if (isMissingRpcOrTableError(res.status, errText)) {
         return {
           ok: false,
           code: 'TABLE_MISSING',
-          message: 'Cloud sync storage table is not initialized.',
+          message:
+            'Normalized cloud sync schema is not initialized. Run migration 20261203_01_normalized_workout_schema.sql.',
         };
       }
       return {
@@ -188,13 +204,25 @@ export async function pushSnapshotToSupabase(
       };
     }
 
+    let rawSyncedAt: unknown = null;
+    try {
+      rawSyncedAt = await res.json();
+    } catch {
+      rawSyncedAt = null;
+    }
+
+    const parsedMs = typeof rawSyncedAt === 'string' ? Date.parse(rawSyncedAt) : NaN;
+    const syncedAt = Number.isFinite(parsedMs)
+      ? new Date(parsedMs).toISOString()
+      : new Date().toISOString();
+
     return {
       ok: true,
-      message: 'Synced workout data to cloud.',
-      syncedAt: now,
+      message: 'Synced workout data to normalized cloud tables.',
+      syncedAt,
     };
   } catch (err) {
-    console.error('[supabaseSync] push network error', err);
+    console.error('[supabaseSync] normalized push network error', err);
     return {
       ok: false,
       code: 'UPSTREAM_ERROR',
@@ -224,56 +252,67 @@ export async function pullSnapshotFromSupabase(
     };
   }
 
-  const endpoint = `${config.url}/rest/v1/workout_snapshots?id=eq.${encodeURIComponent(
-    auth.userId
-  )}&select=payload,updated_at`;
+  const endpoint = `${config.url}/rest/v1/rpc/${NORMALIZED_PULL_RPC}`;
 
   try {
     const res = await fetch(endpoint, {
-      method: 'GET',
+      method: 'POST',
       headers: buildSupabaseHeaders(config.apiKey, auth.accessToken),
+      body: JSON.stringify({}),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      console.error('[supabaseSync] pull failed', {
+      console.error('[supabaseSync] normalized pull failed', {
         status: res.status,
         detail: errText.slice(0, 300),
       });
-      if (res.status === 401 || res.status === 403) {
+      if (isRlsOrPermissionError(res.status, errText)) {
         return {
           ok: false,
           code: 'RLS_BLOCKED',
           message: 'Cloud sync read was rejected by storage policy.',
         };
       }
+      if (isMissingRpcOrTableError(res.status, errText)) {
+        return {
+          ok: false,
+          code: 'TABLE_MISSING',
+          message:
+            'Normalized cloud sync schema is not initialized. Run migration 20261203_01_normalized_workout_schema.sql.',
+        };
+      }
       return {
         ok: false,
-        code: res.status === 404 || errText.includes('PGRST205') ? 'TABLE_MISSING' : 'UPSTREAM_ERROR',
+        code: 'UPSTREAM_ERROR',
         message: 'Cloud sync pull failed. Please try again.',
       };
     }
 
-    const rows = (await res.json()) as Array<{ payload: unknown; updated_at?: string }>;
-    if (!Array.isArray(rows) || rows.length === 0 || !rows[0]?.payload) {
+    const data = (await res.json()) as {
+      syncedAt?: string;
+      payload?: unknown;
+    } | null;
+
+    if (!data || !data.payload) {
       return {
         ok: false,
         code: 'EMPTY',
-        message: 'No cloud backup snapshot found yet.',
+        message: 'No cloud workout data found yet.',
       };
     }
 
-    if (!isValidBackupPayload(rows[0].payload)) {
-      console.error('[supabaseSync] stored remote snapshot failed schema validation');
+    if (!isValidBackupPayload(data.payload)) {
+      console.error('[supabaseSync] reconstructed remote payload failed schema validation');
       return {
         ok: false,
         code: 'INVALID_PAYLOAD',
-        message: 'Stored cloud snapshot is malformed and was rejected.',
+        message: 'Stored cloud workout data is malformed and was rejected.',
       };
     }
 
-    const parsedUpdatedAt = rows[0].updated_at ? Date.parse(rows[0].updated_at) : NaN;
+    const parsedUpdatedAt = data.syncedAt ? Date.parse(data.syncedAt) : NaN;
     const normalizedSyncedAt = Number.isFinite(parsedUpdatedAt)
       ? new Date(parsedUpdatedAt).toISOString()
       : new Date().toISOString();
@@ -281,11 +320,11 @@ export async function pullSnapshotFromSupabase(
     return {
       ok: true,
       message: 'Pulled latest workout data from cloud.',
-      payload: rows[0].payload,
+      payload: data.payload,
       syncedAt: normalizedSyncedAt,
     };
   } catch (err) {
-    console.error('[supabaseSync] pull network error', err);
+    console.error('[supabaseSync] normalized pull network error', err);
     return {
       ok: false,
       code: 'UPSTREAM_ERROR',

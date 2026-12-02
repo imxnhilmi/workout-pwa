@@ -68,7 +68,7 @@ Framework-agnostic server modules imported by both Vercel Serverless Functions (
 | --- | --- |
 | `server/apiSecurity.ts` | Core HTTP security primitives: `HttpOnly`/`Secure`/`SameSite=Lax` cookie parsing/setting/clearing, same-origin CSRF verification (`verifySameOrigin`), bounded JSON body reader (2 MB limit with `PayloadTooLargeError`), and HTTPS detection. |
 | `server/supabaseAuth.ts` | Supabase Auth REST client and input validators: email/password validation, profile bounds validation (`displayName`, `bodyweightKg`, `defaultRestSeconds`, `trainingGoal`), login/signup/token-refresh/logout, and `public.user_profiles` read/upsert scoped to the user's JWT. |
-| `server/supabaseSync.ts` | Supabase `public.workout_snapshots` client: safe HTTPS URL validation (blocks SSRF/private hosts), status reporting, strict backup payload validation via `isValidBackupPayload()`, and per-user snapshot push/pull using the user's authenticated JWT. |
+| `server/supabaseSync.ts` | Supabase normalized relational sync client: safe HTTPS URL validation (blocks SSRF/private hosts), status reporting, strict payload validation via `isValidBackupPayload()`, and atomic per-user push/pull via the `SECURITY INVOKER` Postgres RPCs (`sync_push_normalized_workout_state` / `sync_pull_normalized_workout_state`). |
 | `server/supabaseApiPlugin.ts` | Vite dev-server middleware plugin that mounts `/api/auth/*` and `/api/supabase/*` locally during `npm run dev` using the exact same handlers as Vercel production. |
 
 ---
@@ -130,6 +130,7 @@ Zero React or DOM dependencies—pure TypeScript functions tested in isolation.
 | `src/services/clipboard.ts` | Resilient clipboard copy utility using `navigator.clipboard.writeText` with a legacy `textarea` fallback for older mobile browsers. |
 | `src/services/__tests__/autoSync.test.ts` | Unit tests covering guest mode, offline queuing, revision-safe pull/push ordering, empty remote bootstrapping, and single-flight deduplication. |
 | `src/services/__tests__/backupService.test.ts` | Unit tests covering JSON export/restore round-trips, malicious payload rejection, Web Share/download fallback, cookie flags, same-origin checks, bounded body parsing, and server auth/sync validators. |
+| `src/services/__tests__/normalizedSync.test.ts` | Unit tests covering the normalized relational RPC push/pull endpoints, user Bearer JWT forwarding, empty-user handling, `PGRST202` missing-schema detection, RLS errors, and reconstructed payload validation. |
 
 ### `src/types/` — TypeScript Interfaces
 
@@ -144,7 +145,9 @@ Zero React or DOM dependencies—pure TypeScript functions tested in isolation.
 
 | File | Purpose |
 | --- | --- |
-| `supabase/migrations/20261202_user_profiles_and_auth.sql` | Idempotent PostgreSQL migration for Supabase SQL Editor. Creates `public.user_profiles` (linked 1:1 to `auth.users` with an automatic signup trigger) and `public.workout_snapshots`, enables Row-Level Security (`auth.uid() = id` / `id = auth.uid()::text`), revokes `anon` access, and grants `SELECT, INSERT, UPDATE, DELETE` to `authenticated`. |
+| `supabase/migrations/20261202_user_profiles_and_auth.sql` | Initial multi-user auth migration creating `public.user_profiles` (with signup trigger) and legacy `public.workout_snapshots` with RLS policies and `authenticated` grants. |
+| `supabase/migrations/20261203_01_normalized_workout_schema.sql` | 3NF relational migration creating `user_exercises`, `user_templates`, `workout_sessions`, `workout_blocks`, and `workout_sets`, indexes, RLS policies, atomic `SECURITY INVOKER` sync RPCs, and idempotent ELT backfill from `workout_snapshots`. |
+| `supabase/migrations/20261203_02_analytics_mart_views.sql` | Analytics engineering mart views (`v_workout_set_facts`, `v_exercise_progression`, `v_exercise_personal_bests`, `v_weekly_training_summary`, `v_muscle_group_load`) with `security_invoker = true` for RLS-safe BI/SQL querying. |
 
 ---
 
@@ -164,6 +167,7 @@ Zero React or DOM dependencies—pure TypeScript functions tested in isolation.
 | File | Purpose |
 | --- | --- |
 | `docs/gymlog-tech-stack-architecture.jpg` | Visual system and tech stack architecture diagram covering Client PWA, IndexedDB, Vercel Edge/API, Supabase Auth/Postgres, and CI/CD. |
+| `docs/data-model.md` | Relational 3NF ERD, migration rationale, ELT backfill guide, analytics mart view reference, and sample SQL queries. |
 | `docs/project-structure.md` | This file — directory-by-directory and file-by-file reference of the repository. |
 | `docs/superpowers/specs/2026-11-13-gym-workout-pwa-design.md` | Initial product and technical design specification for the gym workout tracker PWA. |
 | `docs/superpowers/plans/2026-11-13-gym-workout-pwa.md` | Step-by-step implementation plan from the initial build phase. |
