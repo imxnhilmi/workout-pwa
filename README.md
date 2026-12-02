@@ -4,6 +4,11 @@ An offline-first mobile Progressive Web App (PWA) for strength training and prog
 
 **Live App:** https://workout-pwa-flame.vercel.app
 
+![GymLog PWA Tech Stack & Data Architecture](./docs/assets/gymlog-tech-stack-architecture.jpg)
+
+<details>
+<summary>Interactive Mermaid Architecture Diagram</summary>
+
 ```mermaid
 flowchart LR
   subgraph Client["Client PWA (Offline-First)"]
@@ -38,6 +43,8 @@ flowchart LR
   OLTP -->|"security_invoker = true"| Marts
 ```
 
+</details>
+
 ---
 
 ## Key Capabilities
@@ -66,7 +73,9 @@ flowchart LR
 | --- | --- |
 | [docs/data-model.md](./docs/data-model.md) | 3NF Entity-Relationship Diagram (Mermaid), migration rationale, analytics mart view catalog, and sample SQL queries. |
 | [docs/project-structure.md](./docs/project-structure.md) | Complete folder-by-folder and file-by-file reference of the repository. |
-| [docs/gymlog-tech-stack-architecture.jpg](./docs/gymlog-tech-stack-architecture.jpg) | Full system, storage, API, and CI/CD architecture diagram. |
+| [docs/assets/gymlog-tech-stack-architecture.jpg](./docs/assets/gymlog-tech-stack-architecture.jpg) | Full system, 3NF database, API, and CI/CD architecture diagram. |
+| [supabase/queries/elt_reconciliation.sql](./supabase/queries/elt_reconciliation.sql) | Zero-loss ELT row-count reconciliation & RLS/RPC governance checks. |
+| [supabase/queries/analytics_marts.sql](./supabase/queries/analytics_marts.sql) | Runnable SQL queries against the 5 PostgreSQL analytics mart views. |
 
 ---
 

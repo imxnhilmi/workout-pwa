@@ -2,7 +2,7 @@
 
 A complete reference explaining the purpose of every folder and file in the `workout-app` repository.
 
-![GymLog PWA Tech Stack Architecture](./gymlog-tech-stack-architecture.jpg)
+![GymLog PWA Tech Stack Architecture](./assets/gymlog-tech-stack-architecture.jpg)
 
 ---
 
@@ -71,6 +71,7 @@ Framework-agnostic server modules imported by both Vercel Serverless Functions (
 | `server/supabaseAuth.ts` | Supabase Auth REST client and input validators: email/password validation, profile bounds validation (`displayName`, `bodyweightKg`, `defaultRestSeconds`, `trainingGoal`), login/signup/token-refresh/logout, and `public.user_profiles` read/upsert scoped to the user's JWT. |
 | `server/supabaseSync.ts` | Supabase normalized relational sync client: safe HTTPS URL validation (blocks SSRF/private hosts), status reporting, strict payload validation via `isValidBackupPayload()`, and atomic per-user push/pull via the `SECURITY INVOKER` Postgres RPCs (`sync_push_normalized_workout_state` / `sync_pull_normalized_workout_state`). |
 | `server/supabaseApiPlugin.ts` | Vite dev-server middleware plugin that mounts `/api/auth/*` and `/api/supabase/*` locally during `npm run dev` using the exact same handlers as Vercel production. |
+| `server/__tests__/supabaseSync.test.ts` | Co-located server unit tests covering the normalized relational RPC push/pull endpoints, user Bearer JWT forwarding, empty-user handling, `PGRST202` missing-schema detection, RLS errors, and reconstructed payload validation. |
 
 ---
 
@@ -88,13 +89,15 @@ Framework-agnostic server modules imported by both Vercel Serverless Functions (
 
 | File | Purpose |
 | --- | --- |
-| `src/components/ActiveWorkoutView.tsx` | Primary **Workout** tab. In launcher mode: renders training split overview, interactive `ready to progress` filter pill, **Sets Logged (this week)**, **Weekly sessions (`X/4`)**, and **Muscle Recovery** cards, hero `"Up next"` split card, collapsible secondary splits, and custom session launcher. In active mode: renders live elapsed timer, progress bar, exercise cards, session notes, two-step `Discard`, `Complete Workout`, and post-workout plain-text summary. |
+| `src/components/ActiveWorkoutView.tsx` | Primary **Workout** tab. In launcher mode: renders training split overview, interactive `ready to progress` filter pill, `<WeeklyOverviewCards />`, hero `"Up next"` split card, collapsible secondary splits, and custom session launcher. In active mode: renders live elapsed timer, progress bar, exercise cards, session notes, two-step `Discard`, `Complete Workout`, and post-workout plain-text summary. |
+| `src/components/WeeklyOverviewCards.tsx` | Reusable Workout-tab dashboard cards displaying **Sets Logged (this week)**, **Weekly sessions (`X/4`)** with 4-segment progress bar, and **Muscle Recovery** readiness for Upper, Lower, and Arms. |
 | `src/components/ExerciseBlockCard.tsx` | Individual exercise logging card inside an active workout: weight/rep inputs with `KG`/`LB` conversion, plate-loaded sled total display, micro-increment step buttons, effort tags (`warmup`, `2 RIR`, `1 RIR`, `fail`), Bilateral / Unilateral L/R toggle, set completion checkmark (triggers rest timer), `+ Add Set`, and `Swap` trigger. |
 | `src/components/RestTimerBar.tsx` | Floating high-contrast rest countdown bar positioned above the bottom dock. Uses wall-clock timestamps (`visibilitychange`-aware so backgrounded mobile browsers stay accurate), `-15s` / `+30s` / preset buttons (`90s`, `120s`, `180s`), Restart/Skip controls, and haptic vibration cue on completion. |
 | `src/components/SwapExerciseModal.tsx` | Type-to-swap / add-exercise modal with live search across the exercise library, suggested swaps with live PB previews, and on-the-fly custom exercise creation (with optional Unilateral L/R toggle). |
 | `src/components/AnalyticsView.tsx` | **Progress** tab: compact 3-column mobile KPI cards (Volume, Sessions, Ready), **Key Lift Progression** card with mini sparkline bars, interactive SVG progression chart (`Top Weight`, `Estimated 1RM`, `Total Working Volume`), and searchable/filterable **Personal Best Directory**. |
 | `src/components/HistoryExportView.tsx` | **History** tab: expandable completed session cards with split avatars, real computed volume & duration, per-exercise summaries, formatted plain-text workout log preview, `Copy as Text Log`, and two-step Delete confirmation. |
-| `src/components/ProfileView.tsx` | **Profile** tab: Mon–Sun **Weekly Goal** tracker with current & best **Week Streak** badge, interactive monthly **Workout Calendar** with marked workout dates and tap-to-inspect session details, **Preferences** (`KG`/`LB` unit toggle and Light/Obsidian Dark switch), Email/Password sign-in & sign-up forms, `user_profiles` settings editor, manual `Sync now`, JSON backup export, and two-step `Sign out`. |
+| `src/components/ProfileView.tsx` | **Profile** tab: Mon–Sun **Weekly Goal** tracker with current & best **Week Streak** badge, `<WorkoutCalendarCard />`, **Preferences** (`KG`/`LB` unit toggle and Light/Obsidian Dark switch), Email/Password sign-in & sign-up forms, `user_profiles` settings editor, manual `Sync now`, JSON backup export, and two-step `Sign out`. |
+| `src/components/WorkoutCalendarCard.tsx` | Reusable interactive monthly **Workout Calendar** (Monday-first grid) with month navigation, Today shortcut, emerald-marked workout dates, multi-session indicator dots, and tap-to-inspect session summaries. |
 | `src/components/__tests__/App.integration.test.tsx` | End-to-end UI integration tests covering template launching, Swap modal live PB & reset behavior, bilateral/unilateral toggling, plate-loaded sled math, draft session note persistence across tab switches, wall-clock RestTimerBar + vibration, new-user empty state, two-step discard confirmation, and Profile auth/calendar flows. |
 
 ### `src/db/` — Offline IndexedDB Persistence (Dexie.js)
@@ -131,7 +134,6 @@ Zero React or DOM dependencies—pure TypeScript functions tested in isolation.
 | `src/services/clipboard.ts` | Resilient clipboard copy utility using `navigator.clipboard.writeText` with a legacy `textarea` fallback for older mobile browsers. |
 | `src/services/__tests__/autoSync.test.ts` | Unit tests covering guest mode, offline queuing, revision-safe pull/push ordering, empty remote bootstrapping, and single-flight deduplication. |
 | `src/services/__tests__/backupService.test.ts` | Unit tests covering JSON export/restore round-trips, malicious payload rejection, Web Share/download fallback, cookie flags, same-origin checks, bounded body parsing, and server auth/sync validators. |
-| `src/services/__tests__/normalizedSync.test.ts` | Unit tests covering the normalized relational RPC push/pull endpoints, user Bearer JWT forwarding, empty-user handling, `PGRST202` missing-schema detection, RLS errors, and reconstructed payload validation. |
 
 ### `src/types/` — TypeScript Interfaces
 
@@ -142,13 +144,15 @@ Zero React or DOM dependencies—pure TypeScript functions tested in isolation.
 
 ---
 
-## `supabase/` — Database Migrations
+## `supabase/` — Database Migrations & Analytics SQL
 
 | File | Purpose |
 | --- | --- |
 | `supabase/migrations/20261202_user_profiles_and_auth.sql` | Initial multi-user auth migration creating `public.user_profiles` (with signup trigger) and legacy `public.workout_snapshots` with RLS policies and `authenticated` grants. |
 | `supabase/migrations/20261203_01_normalized_workout_schema.sql` | 3NF relational migration creating `user_exercises`, `user_templates`, `workout_sessions`, `workout_blocks`, and `workout_sets`, indexes, RLS policies, atomic `SECURITY INVOKER` sync RPCs, and idempotent ELT backfill from `workout_snapshots`. |
 | `supabase/migrations/20261203_02_analytics_mart_views.sql` | Analytics engineering mart views (`v_workout_set_facts`, `v_exercise_progression`, `v_exercise_personal_bests`, `v_weekly_training_summary`, `v_muscle_group_load`) with `security_invoker = true` for RLS-safe BI/SQL querying. |
+| `supabase/queries/elt_reconciliation.sql` | Data-quality reconciliation script verifying zero-loss snapshot-to-3NF row parity, RLS enablement, `anon` privilege revocation, and `SECURITY INVOKER` RPC settings. |
+| `supabase/queries/analytics_marts.sql` | Runnable SQL showcase queries against all 5 PostgreSQL analytics mart views (PBs, progression timelines, weekly volume/streaks, muscle load, and monthly rollups). |
 
 ---
 
@@ -167,11 +171,11 @@ Zero React or DOM dependencies—pure TypeScript functions tested in isolation.
 
 | File | Purpose |
 | --- | --- |
-| `docs/gymlog-tech-stack-architecture.jpg` | Visual system and tech stack architecture diagram covering Client PWA, IndexedDB, Vercel Edge/API, Supabase Auth/Postgres, and CI/CD. |
+| `docs/assets/gymlog-tech-stack-architecture.jpg` | Visual 3NF system and tech stack architecture diagram covering Client PWA, IndexedDB, Vercel Edge/API, Supabase 3NF tables + 5 Analytics Mart Views, and CI/CD. |
 | `docs/data-model.md` | Relational 3NF ERD, migration rationale, ELT backfill guide, analytics mart view reference, and sample SQL queries. |
 | `docs/project-structure.md` | This file — directory-by-directory and file-by-file reference of the repository. |
-| `docs/superpowers/specs/2026-11-13-gym-workout-pwa-design.md` | Initial product and technical design specification for the gym workout tracker PWA. |
-| `docs/superpowers/plans/2026-11-13-gym-workout-pwa.md` | Step-by-step implementation plan from the initial build phase. |
+| `docs/archive/specs/2026-11-13-gym-workout-pwa-design.md` | Archived initial product and technical design specification from the first prototype phase. |
+| `docs/archive/plans/2026-11-13-gym-workout-pwa.md` | Archived step-by-step implementation plan from the first prototype phase. |
 
 ---
 

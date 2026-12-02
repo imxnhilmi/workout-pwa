@@ -10,5 +10,6 @@
     "isolatedModules": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["api", "server"]
+  "include": ["api", "server"],
+  "exclude": ["server/__tests__"]
 }

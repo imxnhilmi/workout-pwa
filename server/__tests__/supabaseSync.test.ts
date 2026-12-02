@@ -4,9 +4,9 @@ import {
   NORMALIZED_PUSH_RPC,
   pullSnapshotFromSupabase,
   pushSnapshotToSupabase,
-} from '../../../server/supabaseSync';
-import { DEFAULT_TEMPLATES, INITIAL_EXERCISES } from '../../db/seedData';
-import { SAMPLE_HISTORY_SESSIONS } from '../../db/__tests__/seedFixtures';
+} from '../supabaseSync';
+import { DEFAULT_TEMPLATES, INITIAL_EXERCISES } from '../../src/db/seedData';
+import { SAMPLE_HISTORY_SESSIONS } from '../../src/db/__tests__/seedFixtures';
 
 const TEST_ENV = {
   SUPABASE_URL: 'https://demo.supabase.co',
