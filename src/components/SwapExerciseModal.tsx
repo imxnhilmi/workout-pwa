@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { ExerciseHistoryAndPB } from '../db/database';
 import { MAX_EXERCISE_NAME_LENGTH } from '../domain/backupValidation';
+import { formatWeight, type WeightUnit } from '../domain/units';
 import type { Exercise } from '../types/workout';
 
 interface SwapExerciseModalProps {
@@ -19,6 +20,7 @@ interface SwapExerciseModalProps {
   initialUnilateral?: boolean;
   exercises: Exercise[];
   statsMap?: Record<string, ExerciseHistoryAndPB>;
+  weightUnit?: WeightUnit;
   onClose: () => void;
   onSelectExercise: (
     targetQueryOrExerciseId: string,
@@ -34,6 +36,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   initialUnilateral = false,
   exercises,
   statsMap,
+  weightUnit = 'kg',
   onClose,
   onSelectExercise,
 }) => {
@@ -135,7 +138,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#18181b]/45 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-sm p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'swap' ? 'Swap Exercise' : 'Add Exercise'}
@@ -145,25 +148,28 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
         }
       }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-[18px] border border-[#18181b]/12 bg-white text-[#18181b] shadow-xl sm:rounded-[14px]">
-        <div className="flex items-center justify-between border-b border-[#18181b]/10 px-5 py-4">
+      <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-900 dark:text-zinc-100 shadow-2xl sm:rounded-3xl">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/[0.08] px-5 py-4">
           <div className="min-w-0 pr-3">
-            <h2 className="flex items-center gap-2 text-base font-semibold tracking-[-0.015em] text-[#18181b]">
+            <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
               {mode === 'swap' ? (
                 <>
-                  <ArrowLeftRight className="h-4 w-4 text-[#15803d]" />
+                  <ArrowLeftRight className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                   <span>Swap exercise</span>
                 </>
               ) : (
                 <>
-                  <PlusCircle className="h-4 w-4 text-[#15803d]" />
+                  <PlusCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                   <span>Add exercise</span>
                 </>
               )}
             </h2>
             {currentExerciseName && mode === 'swap' && (
-              <p className="mt-0.5 truncate text-[13px] text-[#57606a]">
-                Replacing <span className="font-medium text-[#18181b]">{currentExerciseName}</span>
+              <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-zinc-400">
+                Replacing{' '}
+                <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                  {currentExerciseName}
+                </span>
               </p>
             )}
           </div>
@@ -171,25 +177,25 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
             type="button"
             disabled={isSubmitting}
             onClick={handleDismiss}
-            className="app-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-[#4b5563] hover:text-[#18181b] disabled:opacity-60"
+            className="app-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-60"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto no-scrollbar p-5">
           {errorMessage && (
             <div
               role="alert"
-              className="rounded-[10px] border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 text-sm font-medium text-[#be123c]"
+              className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
             >
               {errorMessage}
             </div>
           )}
 
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57606a]" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
             <input
               type="text"
               maxLength={MAX_EXERCISE_NAME_LENGTH}
@@ -197,23 +203,23 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Type or search exercise to swap..."
               autoFocus
-              className="min-h-[48px] w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] py-3 pl-10 pr-4 text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none sm:text-sm"
+              className="min-h-[46px] w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 py-2.5 pl-10 pr-4 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#18181b]/10 bg-[#f7f7f5] px-3.5 py-2.5">
-            <div className="flex items-center gap-2 text-[13px] font-medium text-[#18181b]">
-              <SplitSquareHorizontal className="h-4 w-4 text-[#15803d]" />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-zinc-200">
+              <SplitSquareHorizontal className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               <span>Rep tracking</span>
             </div>
-            <div className="inline-flex items-center gap-1 rounded-[8px] border border-[#18181b]/10 bg-white p-0.5">
+            <div className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 dark:bg-obsidian-900 p-0.5">
               <button
                 type="button"
                 onClick={() => setUnilateralChoice(false)}
-                className={`min-h-[36px] rounded-[6px] px-3 py-1 text-[13px] font-medium transition-colors ${
+                className={`min-h-[32px] rounded-md px-3 py-1 text-xs font-bold transition-all ${
                   !effectiveUnilateralPreview
-                    ? 'bg-[#15803d] text-white'
-                    : 'text-[#4b5563] hover:text-[#18181b]'
+                    ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-obsidian-950 shadow-sm'
+                    : 'text-slate-500 dark:text-zinc-400'
                 }`}
               >
                 Bilateral
@@ -221,10 +227,10 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               <button
                 type="button"
                 onClick={() => setUnilateralChoice(true)}
-                className={`min-h-[36px] rounded-[6px] px-3 py-1 text-[13px] font-medium transition-colors ${
+                className={`min-h-[32px] rounded-md px-3 py-1 text-xs font-bold transition-all ${
                   effectiveUnilateralPreview
-                    ? 'bg-[#15803d] text-white'
-                    : 'text-[#4b5563] hover:text-[#18181b]'
+                    ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-obsidian-950 shadow-sm'
+                    : 'text-slate-500 dark:text-zinc-400'
                 }`}
               >
                 Unilateral L/R
@@ -237,13 +243,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               type="button"
               disabled={isSubmitting}
               onClick={() => void handleChoose(trimmedQuery, effectiveUnilateralPreview)}
-              className="app-btn flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[10px] border border-[#15803d]/35 bg-[#ecfdf5] px-4 py-3 text-left text-sm font-semibold text-[#15803d] hover:bg-[#dcfce7] disabled:opacity-60"
+              className="app-btn flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-4 py-3 text-left text-xs font-bold text-emerald-700 dark:text-emerald-300 disabled:opacity-60"
             >
               <span className="flex items-center gap-2">
                 <Plus className="h-4 w-4 shrink-0" />
                 <span>Use &quot;{trimmedQuery}&quot;</span>
               </span>
-              <span className="shrink-0 rounded-md border border-[#15803d]/20 bg-white px-2 py-0.5 text-[13px] font-medium text-[#18181b]">
+              <span className="shrink-0 rounded-md bg-white dark:bg-obsidian-900 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                 {effectiveUnilateralPreview ? 'Unilateral L/R' : 'Bilateral'}
               </span>
             </button>
@@ -251,7 +257,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
           {suggestedExercises.length > 0 && !trimmedQuery && (
             <div>
-              <p className="mb-2.5 text-[13px] font-medium text-[#57606a]">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                 Suggested alternatives
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -263,11 +269,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                       type="button"
                       disabled={isSubmitting}
                       onClick={() => void handleChoose(sug.id, sug.isUnilateral)}
-                      className="app-btn flex min-h-[48px] flex-col items-start justify-center rounded-[10px] border border-[#18181b]/12 bg-[#f7f7f5] px-3.5 py-2.5 text-left hover:border-[#15803d] hover:bg-white disabled:opacity-60"
+                      className="app-btn flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2.5 text-left hover:border-emerald-400 disabled:opacity-60"
                     >
-                      <span className="text-[13px] font-medium text-[#18181b]">{sug.name}</span>
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {sug.name}
+                      </span>
                       {sugStats?.pbSummary && (
-                        <span className="mt-0.5 font-mono text-[13px] text-[#15803d]">
+                        <span className="mt-0.5 font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                           PB: {sugStats.pbSummary}
                         </span>
                       )}
@@ -279,10 +287,10 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
           )}
 
           <div>
-            <p className="mb-2 text-[13px] font-medium text-[#57606a]">
+            <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
               Exercise library ({filteredExercises.length})
             </p>
-            <div className="divide-y divide-[#18181b]/[0.08] overflow-hidden rounded-[10px] border border-[#18181b]/10 bg-[#f7f7f5]">
+            <div className="divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850">
               {filteredExercises.map((ex) => {
                 const exStats = statsMap?.[ex.id];
                 const lastWeight = exStats?.lastBlock?.sets[0]?.weightKg;
@@ -292,38 +300,38 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => void handleChoose(ex.id, ex.isUnilateral)}
-                    className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white disabled:opacity-60"
+                    className="flex min-h-[52px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white dark:hover:bg-obsidian-900 disabled:opacity-60"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-[#18181b]">
+                      <div className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">
                         {ex.name}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-[#57606a]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
                         <span className="capitalize">{ex.category}</span>
-                        <span>•</span>
+                        <span>·</span>
                         <span>{ex.isUnilateral ? 'Unilateral L/R' : 'Bilateral'}</span>
                         {ex.loadMode === 'plate_per_side' && (
                           <>
-                            <span>•</span>
-                            <span>+{ex.baseSledKg ?? 0} kg sled</span>
+                            <span>·</span>
+                            <span>+{formatWeight(ex.baseSledKg ?? 0, weightUnit)} sled</span>
                           </>
                         )}
                         {lastWeight !== undefined && (
                           <>
-                            <span>•</span>
-                            <span className="font-mono text-[#18181b]">
-                              Last: {lastWeight} kg
+                            <span>·</span>
+                            <span className="font-mono font-semibold text-slate-700 dark:text-zinc-300">
+                              Last: {formatWeight(lastWeight, weightUnit)}
                             </span>
                           </>
                         )}
                       </div>
                       {exStats?.pbSummary && (
-                        <div className="mt-0.5 truncate font-mono text-[13px] text-[#15803d]">
+                        <div className="mt-0.5 truncate font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                           PB: {exStats.pbSummary}
                         </div>
                       )}
                     </div>
-                    <span className="shrink-0 text-[13px] font-medium text-[#4b5563]">
+                    <span className="shrink-0 text-xs font-bold text-slate-500 dark:text-zinc-400">
                       Select
                     </span>
                   </button>

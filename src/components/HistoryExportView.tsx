@@ -1,19 +1,77 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Calendar, ClipboardCheck, Copy, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ClipboardCheck, Copy, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
+import { computeTotalWeightKg } from '../domain/calculations';
 import { formatSessionAsText } from '../domain/textExport';
+import { formatVolume, formatWeight, type WeightUnit } from '../domain/units';
 import { copyTextSafely } from '../services/clipboard';
-import type { WorkoutSession } from '../types/workout';
+import type { WorkoutExerciseBlock, WorkoutSession } from '../types/workout';
 
 interface HistoryExportViewProps {
   sessions: WorkoutSession[];
+  weightUnit?: WeightUnit;
   onSessionsChanged: () => Promise<void> | void;
+}
+
+function computeSessionVolumeKg(session: WorkoutSession): number {
+  let vol = 0;
+  for (const block of session.blocks) {
+    const workingSets = block.sets.filter((s) => s.completed && s.tag !== 'warmup');
+    for (const set of workingSets) {
+      const totalLoad = computeTotalWeightKg(
+        set.weightKg,
+        block.loadMode,
+        block.baseSledKg
+      );
+      const reps = block.isUnilateral
+        ? ((set.repsLeft ?? 0) + (set.repsRight ?? 0)) / 2
+        : (set.reps ?? 0);
+      vol += totalLoad * reps;
+    }
+  }
+  return vol;
+}
+
+function formatDurationBadge(session: WorkoutSession): string {
+  if (session.startedAt && session.completedAt) {
+    const startMs = Date.parse(session.startedAt);
+    const endMs = Date.parse(session.completedAt);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+      const mins = Math.max(1, Math.round((endMs - startMs) / 60000));
+      if (mins <= 300) return `${mins}m`;
+    }
+  }
+  return `${session.blocks.length} ex`;
+}
+
+function formatBlockQuickSummary(
+  block: WorkoutExerciseBlock,
+  weightUnit: WeightUnit
+): string {
+  const working = block.sets.filter((s) => s.completed && s.tag !== 'warmup');
+  const sets = working.length > 0 ? working : block.sets.filter((s) => s.tag !== 'warmup');
+  if (sets.length === 0) return 'No working sets';
+  const topWeightKg = Math.max(...sets.map((s) => s.weightKg));
+  const suffix =
+    block.loadMode === 'plate_per_side' || block.loadMode === 'per_side_only'
+      ? '/side'
+      : '';
+  const repsList = sets
+    .map((s) =>
+      block.isUnilateral
+        ? `${s.repsLeft ?? 0}/${s.repsRight ?? 0}`
+        : String(s.reps ?? 0)
+    )
+    .join(',');
+  return `${sets.length}×${repsList} @ ${formatWeight(topWeightKg, weightUnit, suffix)}`;
 }
 
 export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
   sessions,
+  weightUnit = 'kg',
   onSessionsChanged,
 }) => {
+  const [expandedId, setExpandedId] = useState<string | null | undefined>(undefined);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -31,13 +89,28 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
     };
   }, []);
 
-  const completedSessions = [...sessions]
-    .filter((s) => s.status === 'completed')
-    .sort((a, b) => {
-      const dateA = a.completedAt ?? a.startedAt ?? '';
-      const dateB = b.completedAt ?? b.startedAt ?? '';
-      return dateB.localeCompare(dateA);
+  const completedSessions = useMemo(
+    () =>
+      [...sessions]
+        .filter((s) => s.status === 'completed')
+        .sort((a, b) => {
+          const dateA = a.completedAt ?? a.startedAt ?? '';
+          const dateB = b.completedAt ?? b.startedAt ?? '';
+          return dateB.localeCompare(dateA);
+        }),
+    [sessions]
+  );
+
+  // Default-expand the most recent session so its details and Copy button are immediately accessible
+  const activeExpandedId =
+    expandedId === undefined ? (completedSessions[0]?.id ?? null) : expandedId;
+
+  const handleToggleExpand = (sessionId: string) => {
+    setExpandedId((prev) => {
+      const current = prev === undefined ? (completedSessions[0]?.id ?? null) : prev;
+      return current === sessionId ? null : sessionId;
     });
+  };
 
   const handleCopy = async (session: WorkoutSession) => {
     const formatted = formatSessionAsText(session);
@@ -86,37 +159,38 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-28">
+    <div className="space-y-4">
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-[10px] border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-sm font-medium text-[#be123c]"
+          className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm font-medium text-rose-700 dark:text-rose-300"
         >
           {errorMessage}
         </div>
       )}
 
-      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex items-end justify-between gap-2">
         <div>
-          <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em] text-[#18181b]">
-            History &amp; notes
+          <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+            History
           </h1>
-          <p className="mt-1 text-[15px] text-[#4b5563]">
-            Completed sessions formatted for plain-text notes, including sled totals and L/R reps.
+          <p className="mt-0.5 text-[13px] text-slate-500 dark:text-zinc-400">
+            Tap any session to inspect sets or copy plain-text notes.
           </p>
         </div>
-        <span className="font-mono text-[13px] text-[#57606a]">
-          {completedSessions.length} sessions
+        <span className="shrink-0 rounded-full bg-slate-200/70 dark:bg-white/10 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-700 dark:text-zinc-300 tabular-nums">
+          {completedSessions.length} {completedSessions.length === 1 ? 'log' : 'logs'}
         </span>
       </header>
 
       {completedSessions.length === 0 ? (
-        <div className="rounded-[14px] border border-[#18181b]/10 bg-white p-10 text-center text-sm text-[#4b5563]">
+        <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 p-10 text-center text-sm text-slate-500 dark:text-zinc-400">
           No completed workout sessions yet.
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {completedSessions.map((session) => {
+            const isExpanded = activeExpandedId === session.id;
             const plainText = formatSessionAsText(session);
             const dateStr = (session.completedAt ?? session.startedAt ?? '').slice(0, 10);
             const totalWorkingSets = session.blocks.reduce(
@@ -124,77 +198,130 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
                 acc + block.sets.filter((s) => s.completed && s.tag !== 'warmup').length,
               0
             );
+            const totalVolKg = computeSessionVolumeKg(session);
+            const durationStr = formatDurationBadge(session);
+            const badgeCode = (session.title || 'CU').trim().slice(0, 2).toUpperCase();
             const isConfirming = confirmDeleteId === session.id;
 
             return (
               <article
                 key={session.id}
-                className="overflow-hidden rounded-[14px] border border-[#18181b]/10 bg-white"
+                className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 transition-all"
               >
-                <div className="flex flex-col gap-3 border-b border-[#18181b]/10 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <h2 className="text-base font-semibold tracking-[-0.015em] text-[#18181b]">
+                <button
+                  type="button"
+                  onClick={() => handleToggleExpand(session.id)}
+                  aria-expanded={isExpanded}
+                  className="flex w-full items-center justify-between gap-2 p-4 text-left"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-obsidian-850 text-xs font-extrabold text-slate-700 dark:text-zinc-200">
+                      {badgeCode}
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="truncate text-sm font-bold text-slate-900 dark:text-white">
                         {session.title}
                       </h2>
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-[#4b5563]">
-                        <Calendar className="h-3.5 w-3.5 text-[#15803d]" />
-                        {dateStr}
-                      </span>
-                      <span className="font-mono text-[13px] text-[#57606a]">
-                        {session.blocks.length} exercises • {totalWorkingSets} sets
-                      </span>
-                    </div>
-                    {session.sessionNotes && (
-                      <p className="mt-1 text-[13px] text-[#4b5563]">
-                        {session.sessionNotes}
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        {dateStr} · {totalWorkingSets} sets
                       </p>
-                    )}
+                    </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopy(session)}
-                      className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] border border-[#18181b]/15 bg-white px-3.5 py-2 text-[13px] font-semibold text-[#18181b] hover:border-[#15803d] hover:bg-[#f7f7f5] sm:flex-none"
-                    >
-                      {copiedId === session.id ? (
-                        <>
-                          <ClipboardCheck className="h-4 w-4 text-[#15803d]" />
-                          <span className="text-[#15803d]">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-4 w-4 text-[#15803d]" />
-                          <span>Copy as Text Log</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteClick(session.id)}
-                      className={`app-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[10px] border px-3 text-[13px] font-medium ${
-                        isConfirming
-                          ? 'border-[#be123c] bg-[#fff1f2] text-[#be123c]'
-                          : 'min-w-[44px] border-[#18181b]/12 bg-[#f7f7f5] text-[#57606a] hover:border-[#be123c]/40 hover:text-[#be123c]'
+                    <div className="text-right font-mono">
+                      <span className="block text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                        {formatVolume(totalVolKg, weightUnit)}
+                      </span>
+                      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        {durationStr}
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`h-4 w-4 text-slate-400 transition-transform ${
+                        isExpanded ? 'rotate-180' : ''
                       }`}
-                      aria-label={
-                        isConfirming
-                          ? `Confirm delete ${session.title} on ${dateStr}`
-                          : `Delete ${session.title} on ${dateStr}`
-                      }
-                      title={isConfirming ? 'Tap again to permanently delete' : 'Delete session'}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      {isConfirming && <span>Confirm?</span>}
-                    </button>
+                    />
                   </div>
-                </div>
+                </button>
 
-                <pre className="overflow-x-auto bg-[#f7f7f5] p-4 font-mono text-[13px] leading-relaxed text-[#18181b] whitespace-pre-wrap sm:px-5">
-                  {plainText}
-                </pre>
+                {isExpanded && (
+                  <div className="border-t border-slate-100 dark:border-white/[0.06] px-4 pb-4 pt-3 space-y-3">
+                    {session.sessionNotes && (
+                      <p className="rounded-xl bg-slate-50 dark:bg-obsidian-850 px-3 py-2 text-xs text-slate-600 dark:text-zinc-300">
+                        {session.sessionNotes}
+                      </p>
+                    )}
+
+                    {/* Compact per-exercise summary rows */}
+                    <div className="space-y-1.5">
+                      {session.blocks.map((block) => (
+                        <div
+                          key={block.id}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="truncate font-medium text-slate-700 dark:text-zinc-200">
+                            {block.exerciseName}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                            {formatBlockQuickSummary(block, weightUnit)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Plain-text export preview */}
+                    <pre className="overflow-x-auto rounded-xl border border-slate-200/70 dark:border-white/[0.06] bg-slate-50 dark:bg-obsidian-850 p-3 font-mono text-[11px] leading-relaxed text-slate-700 dark:text-zinc-300 whitespace-pre-wrap">
+                      {plainText}
+                    </pre>
+
+                    {/* Action buttons */}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(session)}
+                        className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white hover:border-emerald-500"
+                      >
+                        {copiedId === session.id ? (
+                          <>
+                            <ClipboardCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              Copied
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <span>Copy as Text Log</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteClick(session.id)}
+                        className={`app-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${
+                          isConfirming
+                            ? 'border-rose-500 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                            : 'min-w-[44px] border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 text-slate-500 dark:text-zinc-400 hover:border-rose-400 hover:text-rose-600 dark:hover:text-rose-400'
+                        }`}
+                        aria-label={
+                          isConfirming
+                            ? `Confirm delete ${session.title} on ${dateStr}`
+                            : `Delete ${session.title} on ${dateStr}`
+                        }
+                        title={
+                          isConfirming
+                            ? 'Tap again to permanently delete'
+                            : 'Delete session'
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        {isConfirming && <span>Confirm?</span>}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </article>
             );
           })}

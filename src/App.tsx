@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { BarChart3, Dumbbell, FileText, User } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dumbbell, History, TrendingUp, User } from 'lucide-react';
 import { ActiveWorkoutView } from './components/ActiveWorkoutView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { HistoryExportView } from './components/HistoryExportView';
 import { ProfileView } from './components/ProfileView';
 import { db, ensureSeeded, resetLocalDatabaseForAccountSwitch } from './db/database';
+import {
+  readStoredTheme,
+  readStoredWeightUnit,
+  writeStoredTheme,
+  writeStoredWeightUnit,
+  type WeightUnit,
+} from './domain/units';
 import {
   fetchAuthSession,
   getLastSignedInUserId,
@@ -26,8 +33,8 @@ type NavTab = 'workout' | 'progress' | 'history' | 'profile';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Dumbbell }> = [
   { id: 'workout', label: 'Workout', icon: Dumbbell },
-  { id: 'progress', label: 'Progress', icon: BarChart3 },
-  { id: 'history', label: 'History', icon: FileText },
+  { id: 'progress', label: 'Progress', icon: TrendingUp },
+  { id: 'history', label: 'History', icon: History },
   { id: 'profile', label: 'Profile', icon: User },
 ];
 
@@ -46,8 +53,33 @@ export default function App() {
     state: 'idle',
     lastSyncedAt: null,
   });
+  const [weightUnit, setWeightUnitState] = useState<WeightUnit>(() => readStoredWeightUnit());
+  const [theme, setThemeState] = useState<'light' | 'dark'>(() => readStoredTheme());
+
   const syncTimerRef = useRef<number | null>(null);
   const draftNotesRef = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#09090B' : '#F8FAFC');
+    }
+  }, [theme]);
+
+  const handleSetWeightUnit = useCallback((nextUnit: WeightUnit) => {
+    setWeightUnitState(nextUnit);
+    writeStoredWeightUnit(nextUnit);
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setThemeState((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      writeStoredTheme(next);
+      return next;
+    });
+  }, []);
 
   const refreshData = useCallback(async () => {
     try {
@@ -58,10 +90,16 @@ export default function App() {
         db.sessions.toArray(),
       ]);
       const mergedSessions = sessList.map((s) => {
-        if (s.status === 'active' && Object.prototype.hasOwnProperty.call(draftNotesRef.current, s.id)) {
+        if (
+          s.status === 'active' &&
+          Object.prototype.hasOwnProperty.call(draftNotesRef.current, s.id)
+        ) {
           return { ...s, sessionNotes: draftNotesRef.current[s.id] };
         }
-        if (s.status !== 'active' && Object.prototype.hasOwnProperty.call(draftNotesRef.current, s.id)) {
+        if (
+          s.status !== 'active' &&
+          Object.prototype.hasOwnProperty.call(draftNotesRef.current, s.id)
+        ) {
           delete draftNotesRef.current[s.id];
         }
         return s;
@@ -170,7 +208,7 @@ export default function App() {
       navigator.storage &&
       typeof navigator.storage.persist === 'function'
     ) {
-      navigator.storage.persist().catch(() => { });
+      navigator.storage.persist().catch(() => {});
     }
 
     let cancelled = false;
@@ -228,97 +266,115 @@ export default function App() {
 
   const activeSession = sessions.find((s) => s.status === 'active');
 
-  const syncDotClass =
-    syncStatus.state === 'synced'
-      ? 'bg-[#15803d]'
-      : syncStatus.state === 'pending'
-        ? 'bg-[#b45309]'
-        : 'bg-[#57606a]';
+  // Distinct completed training days for compact header badge
+  const loggedDaysCount = useMemo(() => {
+    const days = new Set<string>();
+    for (const s of sessions) {
+      if (s.status === 'completed') {
+        const d = (s.completedAt ?? s.startedAt ?? '').slice(0, 10);
+        if (d) days.add(d);
+      }
+    }
+    return days.size;
+  }, [sessions]);
 
-  const syncLabel =
-    authUser && syncStatus.state === 'synced'
-      ? 'Synced'
-      : authUser && syncStatus.state === 'pending'
-        ? 'Saved locally'
-        : null;
+  const userInitial = useMemo(() => {
+    if (!authUser) return null;
+    return (userProfile?.displayName || authUser.email).trim().charAt(0).toUpperCase() || 'U';
+  }, [authUser, userProfile]);
 
   return (
-    <div className="min-h-screen bg-[#f7f7f5] text-[#18181b] selection:bg-[#15803d] selection:text-white">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-obsidian-950 text-slate-900 dark:text-zinc-100 transition-colors duration-200 selection:bg-emerald-500/20">
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
 
-      {/* Top App Bar — Opaque, 1px hairline */}
-      <header className="sticky top-0 z-30 border-b border-[#18181b]/10 bg-white">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4 sm:px-6">
+      {/* Sticky Frosted Top App Bar */}
+      <header className="sticky top-0 z-20 h-14 bg-white/90 dark:bg-obsidian-900/90 backdrop-blur-md border-b border-slate-200/70 dark:border-white/[0.07]">
+        <div className="mx-auto flex h-full max-w-xl items-center justify-between px-4">
           <div className="flex items-center gap-2.5">
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#18181b]/12 bg-[#f7f7f5]"
+            <div
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 dark:bg-emerald-500 text-white dark:text-obsidian-950 shadow-sm"
               aria-hidden="true"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                <rect x="2" y="8" width="3" height="8" rx="1" fill="#15803d" />
-                <rect x="6" y="5" width="3" height="14" rx="1" fill="#18181b" />
-                <rect x="9" y="10.75" width="6" height="2.5" fill="#57606a" />
-                <rect x="15" y="5" width="3" height="14" rx="1" fill="#18181b" />
-                <rect x="19" y="8" width="3" height="8" rx="1" fill="#15803d" />
-              </svg>
-            </span>
-            <span className="text-[17px] font-semibold tracking-[-0.025em] text-[#18181b]">
+              <Dumbbell className="h-5 w-5" strokeWidth={2.3} />
+            </div>
+            <span className="font-extrabold text-[17px] tracking-tight text-slate-900 dark:text-white">
               GymLog
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {activeSession ? (
               <button
                 type="button"
                 onClick={() => setActiveTab('workout')}
-                className="app-btn inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-[#15803d]/30 bg-[#ecfdf5] px-3 py-1.5 text-[13px] font-medium text-[#15803d]"
+                className="app-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
               >
-                <span className="h-2 w-2 rounded-full bg-[#15803d]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 <span>{activeSession.title}</span>
               </button>
-            ) : syncLabel ? (
-              <span
-                className="flex items-center gap-1.5 text-[13px] font-medium text-[#57606a]"
-                title={syncStatus.detail ?? syncLabel}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${syncDotClass}`} aria-hidden="true" />
-                <span>{syncLabel}</span>
-              </span>
-            ) : authConfigured && !authUser ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('profile')}
-                className="app-btn inline-flex min-h-[36px] items-center rounded-lg border border-[#18181b]/15 bg-white px-3 py-1.5 text-[13px] font-medium text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
-              >
-                Sign in
-              </button>
-            ) : null}
+            ) : (
+              <>
+                {loggedDaysCount > 0 && (
+                  <div
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-200/70 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-1.5 font-mono text-xs font-bold text-amber-700 dark:text-amber-400"
+                    title={`${loggedDaysCount} training days logged`}
+                  >
+                    <span aria-hidden="true">🔥</span>
+                    <span className="tabular-nums">{loggedDaysCount}d</span>
+                  </div>
+                )}
+
+                {authUser && syncStatus.state === 'synced' && (
+                  <span
+                    className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-200/70 dark:border-emerald-500/25 bg-emerald-50/80 dark:bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
+                    title={syncStatus.detail ?? 'Synced'}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                    Synced
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('profile')}
+                  aria-label={authUser ? 'Open profile' : 'Sign in'}
+                  className="app-btn flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 dark:bg-obsidian-850 hover:bg-slate-200/80 dark:hover:bg-obsidian-800 text-slate-700 dark:text-zinc-200"
+                >
+                  {userInitial ? (
+                    <span className="font-bold text-sm text-emerald-700 dark:text-emerald-400">
+                      {userInitial}
+                    </span>
+                  ) : (
+                    <User className="h-[18px] w-[18px]" strokeWidth={2.1} />
+                  )}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
 
       {/* Main Content Container */}
-      <main id="main-content" className="mx-auto max-w-3xl px-4 pt-6 sm:px-6">
+      <main id="main-content" className="mx-auto max-w-xl px-4 pt-4 pb-28">
         {!isReady ? (
-          <div className="py-16 text-center text-sm text-[#4b5563]">
+          <div className="py-16 text-center text-sm text-slate-500 dark:text-zinc-400">
             Loading workout database...
           </div>
         ) : loadError ? (
           <div
             role="alert"
-            className="rounded-[14px] border border-[#fecdd3] bg-white p-6 text-center"
+            className="rounded-3xl border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-obsidian-900 p-6 text-center shadow-sm"
           >
-            <h1 className="text-base font-semibold text-[#18181b]">
+            <h1 className="text-base font-bold text-slate-900 dark:text-white">
               Unable to load local database
             </h1>
-            <p className="mt-1.5 text-sm text-[#4b5563]">{loadError}</p>
+            <p className="mt-1.5 text-sm text-slate-500 dark:text-zinc-400">{loadError}</p>
             <button
               type="button"
               onClick={() => void refreshData()}
-              className="app-btn mt-4 inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[#15803d] px-4 py-2 text-sm font-semibold text-white"
+              className="app-btn mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2 text-sm font-bold text-white"
             >
               Retry
             </button>
@@ -331,17 +387,23 @@ export default function App() {
                 exercises={exercises}
                 templates={templates}
                 sessions={sessions}
+                weightUnit={weightUnit}
                 defaultRestSeconds={userProfile?.defaultRestSeconds}
                 onDraftSessionNotesChange={handleDraftSessionNotesChange}
                 onSessionUpdated={handleDataMutated}
               />
             )}
             {activeTab === 'progress' && (
-              <AnalyticsView exercises={exercises} sessions={sessions} />
+              <AnalyticsView
+                exercises={exercises}
+                sessions={sessions}
+                weightUnit={weightUnit}
+              />
             )}
             {activeTab === 'history' && (
               <HistoryExportView
                 sessions={sessions}
+                weightUnit={weightUnit}
                 onSessionsChanged={() => handleDataMutated(true)}
               />
             )}
@@ -352,6 +414,11 @@ export default function App() {
                 profile={userProfile}
                 profileWarning={profileWarning}
                 syncStatus={syncStatus}
+                sessions={sessions}
+                weightUnit={weightUnit}
+                theme={theme}
+                onChangeWeightUnit={handleSetWeightUnit}
+                onToggleTheme={handleToggleTheme}
                 onAuthSuccess={handleAuthSuccess}
                 onProfileUpdated={(updated) => setUserProfile(updated)}
                 onLogout={handleLogout}
@@ -362,42 +429,31 @@ export default function App() {
         )}
       </main>
 
-      {/* Bottom Navigation Bar (4 tabs: Workout, Progress, History, Profile) */}
+      {/* Floating Frosted-Glass Bottom Dock */}
       <nav
         aria-label="Bottom Navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#18181b]/10 bg-white pb-[env(safe-area-inset-bottom)]"
+        className="fixed bottom-4 inset-x-3.5 z-30 mx-auto max-w-md rounded-2xl border border-slate-200/80 dark:border-white/[0.1] bg-white/85 dark:bg-obsidian-900/85 backdrop-blur-xl p-1.5 shadow-lg shadow-slate-900/10 grid grid-cols-4 gap-1"
+        style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="mx-auto grid max-w-3xl grid-cols-4">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-            const isActive = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => setActiveTab(id)}
-                className={`relative flex min-h-[54px] flex-col items-center justify-center gap-1 px-2 py-2 text-[13px] font-medium transition-colors ${
-                  isActive
-                    ? 'text-[#18181b]'
-                    : 'text-[#57606a] hover:text-[#18181b]'
-                }`}
-              >
-                {isActive && (
-                  <span
-                    className="absolute top-0 left-4 right-4 h-[2px] rounded-full bg-[#15803d]"
-                    aria-hidden="true"
-                  />
-                )}
-                <Icon
-                  className={`h-[18px] w-[18px] ${
-                    isActive ? 'text-[#15803d]' : 'text-current'
-                  }`}
-                />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          const isActive = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => setActiveTab(id)}
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-all ${
+                isActive
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                  : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Icon className="h-5 w-5" strokeWidth={2.1} />
+              <span>{label}</span>
+            </button>
+          );
+        })}
       </nav>
     </div>
   );

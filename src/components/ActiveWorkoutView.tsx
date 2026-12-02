@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   Copy,
   Play,
@@ -23,6 +24,7 @@ import {
 } from '../db/database';
 import { MAX_NOTES_LENGTH } from '../domain/backupValidation';
 import { formatSessionAsText } from '../domain/textExport';
+import { formatWeight, type WeightUnit } from '../domain/units';
 import { copyTextSafely } from '../services/clipboard';
 import type {
   Exercise,
@@ -40,18 +42,36 @@ interface ActiveWorkoutViewProps {
   exercises: Exercise[];
   templates: WorkoutTemplate[];
   sessions?: WorkoutSession[];
+  weightUnit?: WeightUnit;
   defaultRestSeconds?: number;
   onDraftSessionNotesChange?: (sessionId: string, nextNotes: string) => void;
   onSessionUpdated: (immediate?: boolean) => Promise<void> | void;
 }
 
-function formatCompactPB(ex: Exercise, stats?: ExerciseHistoryAndPB): string | null {
+function formatCompactPB(
+  ex: Exercise,
+  unit: WeightUnit,
+  stats?: ExerciseHistoryAndPB
+): string | null {
   if (!stats || stats.pbWeightKg === undefined) return null;
-  if (ex.loadMode === 'assisted_bw') return `BW - ${stats.pbWeightKg} kg`;
+  if (ex.loadMode === 'assisted_bw') return `BW - ${formatWeight(stats.pbWeightKg, unit)}`;
   if (ex.loadMode === 'plate_per_side' || ex.loadMode === 'per_side_only') {
-    return `${stats.pbWeightKg} kg/side`;
+    return formatWeight(stats.pbWeightKg, unit, '/side');
   }
-  return `${stats.pbWeightKg} kg`;
+  return formatWeight(stats.pbWeightKg, unit);
+}
+
+function formatElapsed(startedAt: string, nowMs: number): string {
+  const startMs = Date.parse(startedAt);
+  if (!Number.isFinite(startMs)) return '00:00';
+  const totalSec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
@@ -59,6 +79,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   exercises,
   templates,
   sessions = [],
+  weightUnit = 'kg',
   defaultRestSeconds,
   onDraftSessionNotesChange,
   onSessionUpdated,
@@ -79,9 +100,12 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const [recentlyCompleted, setRecentlyCompleted] = useState<WorkoutSession | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statsMap, setStatsMap] = useState<Record<string, ExerciseHistoryAndPB>>({});
+  const [readyOnly, setReadyOnly] = useState(false);
+  const [collapsedSplits, setCollapsedSplits] = useState<Record<string, boolean>>({});
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const copiedTimerRef = useRef<number | null>(null);
   const notesTimerRef = useRef<number | null>(null);
@@ -93,6 +117,13 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     setSessionNotes(activeSession?.sessionNotes ?? '');
     setConfirmDiscard(false);
   }, [activeSession?.id, activeSession?.sessionNotes]);
+
+  useEffect(() => {
+    if (!activeSession) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeSession?.id]);
 
   useEffect(() => {
     if (!confirmDiscard) return;
@@ -111,10 +142,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       if (pendingNotesRef.current) {
         const { sessionId, notes } = pendingNotesRef.current;
         pendingNotesRef.current = null;
-        void db.sessions
-          .update(sessionId, { sessionNotes: notes })
+        void updateSessionNotes(sessionId, notes)
           .then(() => onSessionUpdatedRef.current())
-          .catch(() => { });
+          .catch(() => {});
       }
     };
   }, []);
@@ -207,9 +237,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     }
     pendingNotesRef.current = null;
     try {
-      await db.sessions.update(activeSession.id, {
-        sessionNotes: sessionNotes.slice(0, MAX_NOTES_LENGTH),
-      });
+      await updateSessionNotes(activeSession.id, sessionNotes);
       await onSessionUpdated();
     } catch {
       // Ignore if database is closed
@@ -366,42 +394,47 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     const lowerTemplate = templates.find((t) => t.id === 'lower');
     const armsTemplate = templates.find((t) => t.id === 'arms');
 
-    const templateCards: Array<{
+    const baseCards: Array<{
       id: 'upper' | 'lower' | 'arms';
       title: string;
       buttonLabel: string;
       subtitle: string;
       exerciseIds: string[];
     }> = [
-        {
-          id: 'upper',
-          title: 'Upper',
-          buttonLabel: 'Start Upper Session',
-          subtitle: 'Chest, back, delts, and triceps',
-          exerciseIds: upperTemplate?.defaultExerciseIds ?? [],
-        },
-        {
-          id: 'lower',
-          title: 'Lower',
-          buttonLabel: 'Start Lower Session',
-          subtitle: 'Leg press, hamstrings, quads, hips, calves, and lower back',
-          exerciseIds: lowerTemplate?.defaultExerciseIds ?? [],
-        },
-        {
-          id: 'arms',
-          title: 'Arms',
-          buttonLabel: 'Start Arms Session',
-          subtitle: 'Triceps, biceps, lateral delts, and forearms',
-          exerciseIds: armsTemplate?.defaultExerciseIds ?? [],
-        },
-      ];
+      {
+        id: 'upper',
+        title: 'Upper',
+        buttonLabel: 'Start Upper Session',
+        subtitle: 'Chest, back, delts, and triceps',
+        exerciseIds: upperTemplate?.defaultExerciseIds ?? [],
+      },
+      {
+        id: 'lower',
+        title: 'Lower',
+        buttonLabel: 'Start Lower Session',
+        subtitle: 'Leg press, hamstrings, quads, hips, calves, and lower back',
+        exerciseIds: lowerTemplate?.defaultExerciseIds ?? [],
+      },
+      {
+        id: 'arms',
+        title: 'Arms',
+        buttonLabel: 'Start Arms Session',
+        subtitle: 'Triceps, biceps, lateral delts, and forearms',
+        exerciseIds: armsTemplate?.defaultExerciseIds ?? [],
+      },
+    ];
+
+    // Put the "Up next" hero card at the top of the stack
+    const orderedCards = [...baseCards].sort((a, b) =>
+      a.id === suggestedSplitId ? -1 : b.id === suggestedSplitId ? 1 : 0
+    );
 
     return (
-      <div className="space-y-6 pb-28">
+      <div className="space-y-4">
         {actionError && (
           <div
             role="alert"
-            className="rounded-[10px] border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-sm font-medium text-[#be123c]"
+            className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-xs font-semibold text-rose-700 dark:text-rose-300"
           >
             {actionError}
           </div>
@@ -410,19 +443,19 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         {recentlyCompleted && (
           <section
             aria-label="Completed session summary"
-            className="rounded-[14px] border border-[#15803d]/30 bg-white p-5"
+            className="overflow-hidden rounded-3xl border border-emerald-200/90 dark:border-emerald-500/30 bg-white dark:bg-obsidian-900 shadow-sm p-4 space-y-3"
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2.5 text-[#15803d]">
+              <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
                 <CheckCircle2 className="h-5 w-5 shrink-0" />
-                <h2 className="text-base font-semibold tracking-[-0.015em] text-[#18181b]">
+                <h2 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
                   {recentlyCompleted.title} Saved!
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyText(recentlyCompleted)}
-                className="app-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-[#15803d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#166534]"
+                className="app-btn inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white shadow-sm"
               >
                 {copiedId === recentlyCompleted.id ? (
                   <>
@@ -437,122 +470,212 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                 )}
               </button>
             </div>
-            <pre className="mt-4 overflow-x-auto rounded-[10px] border border-[#18181b]/10 bg-[#f4f4f1] p-3.5 font-mono text-[13px] leading-relaxed text-[#18181b] whitespace-pre-wrap">
+            <pre className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850 p-3.5 font-mono text-xs leading-relaxed text-slate-800 dark:text-zinc-200 whitespace-pre-wrap">
               {formatSessionAsText(recentlyCompleted)}
             </pre>
           </section>
         )}
 
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em] text-[#18181b]">
-              Training splits
-            </h1>
-            <p className="mt-1 text-[15px] text-[#4b5563]">
-              Pre-filled with your latest working weights and personal bests.
-            </p>
-          </div>
-          <div className="flex items-center gap-4 font-mono text-[13px] text-[#57606a]">
-            <span>
-              <strong className="font-semibold text-[#15803d]">{readyToProgressCount}</strong> ready to progress
-            </span>
-            <span className="text-[#18181b]/20" aria-hidden="true">/</span>
-            <span>
-              <strong className="font-semibold text-[#18181b]">{completedSessionCount}</strong> logged
-            </span>
+        {/* Overview & Interactive Status Pills */}
+        <header>
+          <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+            Training splits
+          </h1>
+          <p className="mt-1 text-[13px] text-slate-500 dark:text-zinc-400 leading-snug">
+            Pre-filled with your latest working weights and personal bests.
+          </p>
+
+          <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              aria-pressed={readyOnly}
+              aria-label={`Filter ready lifts (${readyToProgressCount})`}
+              onClick={() => setReadyOnly((prev) => !prev)}
+              className={`shrink-0 min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all active:scale-95 ${
+                readyOnly
+                  ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-obsidian-950 border-emerald-600 dark:border-emerald-500 shadow-sm'
+                  : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              <span className="font-bold">↗</span>
+              <span className="font-mono font-bold tabular-nums">{readyToProgressCount}</span>
+              <span>ready to progress</span>
+            </button>
+
+            <div className="shrink-0 min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white dark:bg-obsidian-900 border border-slate-200/80 dark:border-white/[0.08] text-slate-600 dark:text-zinc-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-500" />
+              <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                {completedSessionCount}
+              </span>
+              <span>logged</span>
+            </div>
           </div>
         </header>
 
+        {/* Splits Stack */}
         <div className="space-y-4">
-          {templateCards.map((card) => {
-            const isPrimarySuggested = card.id === suggestedSplitId;
+          {orderedCards.map((card) => {
+            const isHero = card.id === suggestedSplitId;
+            const isCollapsed = !isHero && Boolean(collapsedSplits[card.id]);
+            const splitReadyCount = card.exerciseIds.filter(
+              (id) => statsMap[id]?.readyToProgress
+            ).length;
+            const visibleExerciseIds = readyOnly
+              ? card.exerciseIds.filter((id) => statsMap[id]?.readyToProgress)
+              : card.exerciseIds;
+
+            const exerciseRows =
+              visibleExerciseIds.length > 0 ? (
+                visibleExerciseIds.map((exId) => {
+                  const ex = exerciseMap.get(exId);
+                  if (!ex) return null;
+                  const originalIdx = card.exerciseIds.indexOf(exId);
+                  const stats = statsMap[exId];
+                  const pbLabel = formatCompactPB(ex, weightUnit, stats);
+                  return (
+                    <div
+                      key={exId}
+                      className="py-2.5 flex items-center justify-between gap-2.5"
+                    >
+                      <span className="min-w-0 truncate text-[13px] font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
+                        {String(originalIdx + 1).padStart(2, '0')}. {ex.name}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {stats?.readyToProgress && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                            ↗ Ready
+                          </span>
+                        )}
+                        <span className="font-mono text-xs font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
+                          {pbLabel ?? '—'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="py-3 text-xs text-slate-400 dark:text-zinc-500 italic">
+                  No movements flagged ready in this split.
+                </p>
+              );
+
+            if (isHero) {
+              return (
+                <section
+                  key={card.id}
+                  className="relative overflow-hidden bg-white dark:bg-obsidian-900 rounded-3xl border border-slate-200/90 dark:border-emerald-500/25 shadow-md shadow-slate-900/5 dark:shadow-none"
+                >
+                  <div className="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-500" />
+                  <div className="p-4">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        Up next
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
+                        {card.exerciseIds.length} movements
+                      </span>
+                    </div>
+
+                    <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      {card.title}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                      {card.subtitle}
+                    </p>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleStartTemplate(card.id)}
+                      className="app-btn mt-3.5 w-full min-h-[48px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/25 disabled:opacity-60"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>{card.buttonLabel}</span>
+                    </button>
+
+                    <div className="mt-3 pt-2 border-t border-slate-100 dark:border-white/[0.06] divide-y divide-slate-100/80 dark:divide-white/[0.05]">
+                      {exerciseRows}
+                    </div>
+                  </div>
+                </section>
+              );
+            }
+
             return (
               <section
                 key={card.id}
-                className="app-card-interactive overflow-hidden rounded-[14px] border border-[#18181b]/10 bg-white"
+                className="bg-white dark:bg-obsidian-900 rounded-3xl border border-slate-200/80 dark:border-white/[0.08] shadow-sm p-4"
               >
-                <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-[#18181b]">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
                         {card.title}
                       </h2>
-                      <span className="font-mono text-[13px] text-[#57606a]">
+                      <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
                         {card.exerciseIds.length} movements
                       </span>
-                      {isPrimarySuggested && (
-                        <span className="inline-flex items-center rounded-md border border-[#15803d]/25 bg-[#ecfdf5] px-2 py-0.5 text-[13px] font-medium text-[#15803d]">
-                          Up next
+                      {splitReadyCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                          ↗ {splitReadyCount}
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-[14px] text-[#4b5563]">{card.subtitle}</p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                      {card.subtitle}
+                    </p>
                   </div>
 
                   <button
                     type="button"
-                    disabled={isBusy}
-                    onClick={() => void handleStartTemplate(card.id)}
-                    className={`app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] px-4 py-2.5 text-[15px] font-semibold disabled:opacity-60 sm:w-auto ${
-                      isPrimarySuggested
-                        ? 'bg-[#15803d] text-white hover:bg-[#166534]'
-                        : 'border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]'
+                    aria-label={`Toggle ${card.title} exercises`}
+                    aria-expanded={!isCollapsed}
+                    onClick={() =>
+                      setCollapsedSplits((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
+                    }
+                    className={`w-10 h-10 -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 transition-transform ${
+                      isCollapsed ? '-rotate-90' : ''
                     }`}
                   >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>{card.buttonLabel}</span>
+                    <ChevronDown className="h-4 w-4" strokeWidth={2.4} />
                   </button>
                 </div>
 
-                <div className="border-t border-[#18181b]/[0.08] bg-[#f7f7f5] px-5 py-3">
-                  <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
-                    {card.exerciseIds.map((exId, idx) => {
-                      const ex = exerciseMap.get(exId);
-                      if (!ex) return null;
-                      const stats = statsMap[exId];
-                      const pbLabel = formatCompactPB(ex, stats);
-                      return (
-                        <li
-                          key={exId}
-                          className="flex items-center justify-between gap-3 border-b border-[#18181b]/[0.07] py-2 text-[14px] last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0"
-                        >
-                          <span className="truncate text-[#18181b] tabular-nums">
-                            {String(idx + 1).padStart(2, '0')}. {ex.name}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5 font-mono text-[13px] text-[#57606a]">
-                            {stats?.readyToProgress && (
-                              <span
-                                className="h-1.5 w-1.5 rounded-full bg-[#15803d]"
-                                title="Ready to progress"
-                              />
-                            )}
-                            <span>{pbLabel ?? '—'}</span>
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleStartTemplate(card.id)}
+                  className="app-btn mt-3 w-full min-h-[44px] rounded-xl bg-slate-100 dark:bg-obsidian-850 hover:bg-slate-200/80 dark:hover:bg-obsidian-800 text-slate-900 dark:text-zinc-100 font-bold text-xs flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  <Play className="h-3 w-3 fill-current" />
+                  <span>{card.buttonLabel}</span>
+                </button>
+
+                {!isCollapsed && (
+                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-white/[0.06] divide-y divide-slate-100/80 dark:divide-white/[0.05]">
+                    {exerciseRows}
+                  </div>
+                )}
               </section>
             );
           })}
 
-          <section className="flex flex-col gap-3 rounded-[14px] border border-[#18181b]/10 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-base font-semibold tracking-[-0.015em] text-[#18181b]">
-                Custom session
-              </h2>
-              <p className="mt-0.5 text-[14px] text-[#4b5563]">
-                Start from a blank slate and add exercises on the floor.
-              </p>
-            </div>
+          {/* Custom Session Card */}
+          <section className="bg-white dark:bg-obsidian-900 rounded-3xl border border-dashed border-slate-300 dark:border-white/[0.16] p-4">
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+              Custom session
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Start from a blank slate and add exercises on the floor.
+            </p>
             <button
               type="button"
               disabled={isBusy}
               onClick={() => void handleStartTemplate('custom')}
-              className="app-btn inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-[10px] border border-[#18181b]/15 bg-white px-4 py-2.5 text-[15px] font-semibold text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1] disabled:opacity-60 sm:w-auto"
+              className="app-btn mt-3 w-full min-h-[46px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-obsidian-950 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
-              <Plus className="h-4 w-4 text-[#15803d]" />
+              <Plus className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
               <span>Start Custom / Blank Session</span>
             </button>
           </section>
@@ -561,6 +684,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     );
   }
 
+  // Active Session Logger View
   const totalSets = activeSession.blocks.reduce((acc, b) => acc + b.sets.length, 0);
   const completedSets = activeSession.blocks.reduce(
     (acc, b) => acc + b.sets.filter((s) => s.completed).length,
@@ -569,50 +693,53 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const progressPct = totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : 0;
 
   return (
-    <div className="space-y-5 pb-40">
+    <div className="space-y-4 pb-28">
       {actionError && (
         <div
           role="alert"
-          className="rounded-[10px] border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-sm font-medium text-[#be123c]"
+          className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-xs font-semibold text-rose-700 dark:text-rose-300"
         >
           {actionError}
         </div>
       )}
 
-      <section className="overflow-hidden rounded-[14px] border border-[#18181b]/12 bg-white">
-        <div className="h-[3px] w-full bg-[#18181b]/[0.08]">
+      {/* Logger Header Card */}
+      <section className="overflow-hidden rounded-3xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 shadow-sm">
+        <div className="h-1 w-full bg-slate-100 dark:bg-obsidian-850">
           <div
-            className="h-full bg-[#15803d] transition-all duration-300"
+            className="h-full bg-emerald-500 transition-all duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>
-        <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#15803d]" aria-hidden="true" />
-              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#18181b]">
+        <div className="p-4 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
                 {activeSession.title}
               </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                <span className="inline-flex items-center gap-1.5 font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  {formatElapsed(activeSession.startedAt, nowMs)}
+                </span>
+                <span>·</span>
+                <span>
+                  Sets completed:{' '}
+                  <strong className="font-mono text-slate-900 dark:text-white tabular-nums">
+                    {completedSets}/{totalSets}
+                  </strong>
+                </span>
+              </div>
             </div>
-            <p className="mt-1 text-[13px] text-[#57606a]">
-              Sets completed:{' '}
-              <span className="font-mono font-semibold text-[#18181b]">
-                {completedSets}/{totalSets}
-              </span>
-              <span className="mx-2 text-[#18181b]/20">•</span>
-              <span className="font-mono">{(activeSession.startedAt ?? '').slice(0, 10)}</span>
-            </p>
-          </div>
 
-          <div className="flex items-center gap-2.5">
             <button
               type="button"
               disabled={isBusy}
               onClick={() => void handleDiscardClick()}
-              className={`app-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[10px] border px-3.5 py-2 text-sm font-medium disabled:opacity-60 ${
+              className={`app-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-60 ${
                 confirmDiscard
-                  ? 'border-[#be123c] bg-[#fff1f2] text-[#be123c]'
-                  : 'border-[#18181b]/15 bg-white text-[#4b5563] hover:border-[#be123c]/45 hover:text-[#be123c]'
+                  ? 'border-rose-500 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                  : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 text-slate-600 dark:text-zinc-300 hover:text-rose-600'
               }`}
               title={
                 confirmDiscard
@@ -620,30 +747,32 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   : 'Discard active session'
               }
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-3.5 w-3.5" />
               <span>{confirmDiscard ? 'Confirm Discard?' : 'Discard'}</span>
             </button>
-
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => void handleCompleteWorkout()}
-              className="app-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#15803d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#166534] disabled:opacity-60 sm:flex-none"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              <span>Complete Workout</span>
-            </button>
           </div>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleCompleteWorkout()}
+            className="app-btn w-full min-h-[46px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/25 disabled:opacity-60"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            <span>Complete Workout</span>
+          </button>
         </div>
       </section>
 
-      <div className="space-y-4">
+      {/* Exercise Block Cards */}
+      <div className="space-y-3.5">
         {activeSession.blocks.map((block) => {
           const ex = exerciseMap.get(block.exerciseId);
           return (
             <ExerciseBlockCard
               key={block.id}
               block={block}
+              weightUnit={weightUnit}
               defaultIncrementKg={ex?.defaultIncrementKg ?? 2.5}
               historyInfo={statsMap[block.exerciseId]}
               onOpenSwap={(targetBlock) =>
@@ -658,20 +787,21 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         })}
       </div>
 
-      <section className="space-y-4 rounded-[14px] border border-[#18181b]/10 bg-white p-4 sm:p-5">
+      {/* Add Exercise & Session Notes */}
+      <section className="rounded-2xl border border-dashed border-slate-300 dark:border-white/[0.15] bg-white dark:bg-obsidian-900 p-4 space-y-3.5">
         <button
           type="button"
           onClick={() => setSwapModalState({ isOpen: true, mode: 'add' })}
-          className="app-btn flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[10px] border border-dashed border-[#18181b]/25 bg-[#f7f7f5] py-3 text-sm font-semibold text-[#18181b] hover:border-[#15803d] hover:text-[#15803d]"
+          className="app-btn flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-obsidian-950 text-xs font-bold"
         >
-          <Plus className="h-4 w-4 text-[#15803d]" />
+          <Plus className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
           <span>Add Exercise to Session</span>
         </button>
 
         <div>
           <label
             htmlFor="session-notes-input"
-            className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
+            className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400"
           >
             Session Notes
           </label>
@@ -683,7 +813,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             onChange={(e) => handleSessionNotesChange(e.target.value)}
             onBlur={() => void handleSessionNotesBlur()}
             placeholder="Notes on machine availability, cues, or energy levels..."
-            className="w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] p-3 text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none sm:text-sm"
+            className="w-full rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850 p-3 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
           />
         </div>
       </section>
@@ -696,6 +826,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         initialUnilateral={swapModalState.block?.isUnilateral ?? false}
         exercises={exercises}
         statsMap={statsMap}
+        weightUnit={weightUnit}
         onClose={() => setSwapModalState({ isOpen: false, mode: 'swap' })}
         onSelectExercise={handleSelectSwapOrAdd}
       />

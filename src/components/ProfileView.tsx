@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
   Download,
   LogOut,
+  Moon,
   RefreshCw,
+  Sun,
   User,
 } from 'lucide-react';
+import type { WeightUnit } from '../domain/units';
 import {
   loginWithEmail,
   saveUserProfile,
@@ -15,6 +18,7 @@ import {
 import type { AutoSyncStatus } from '../services/autoSync';
 import { shareOrDownloadBackupFile } from '../services/backupService';
 import type { AuthUser, UserProfile } from '../types/auth';
+import type { WorkoutSession } from '../types/workout';
 
 interface ProfileViewProps {
   authConfigured: boolean;
@@ -22,6 +26,11 @@ interface ProfileViewProps {
   profile: UserProfile | null;
   profileWarning?: string;
   syncStatus: AutoSyncStatus;
+  sessions?: WorkoutSession[];
+  weightUnit?: WeightUnit;
+  theme?: 'light' | 'dark';
+  onChangeWeightUnit?: (unit: WeightUnit) => void;
+  onToggleTheme?: () => void;
   onAuthSuccess: (user: AuthUser, profile: UserProfile | null) => Promise<void> | void;
   onProfileUpdated: (profile: UserProfile) => void;
   onLogout: () => Promise<void> | void;
@@ -30,6 +39,37 @@ interface ProfileViewProps {
 
 const REST_PRESETS = [90, 120, 150, 180];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const WEEKLY_TARGET = 4;
+
+function computeWeeklyTracker(sessions: WorkoutSession[]) {
+  const now = new Date();
+  const dayOfWeek = now.getDay(); // 0=Sun..6=Sat
+  const offsetToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offsetToMonday);
+  monday.setHours(0, 0, 0, 0);
+  const sundayEnd = new Date(monday);
+  sundayEnd.setDate(monday.getDate() + 7);
+
+  const dayActive = [false, false, false, false, false, false, false];
+  let sessionsThisWeek = 0;
+
+  for (const session of sessions) {
+    if (session.status !== 'completed') continue;
+    const iso = session.completedAt ?? session.startedAt;
+    if (!iso) continue;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) continue;
+    if (d >= monday && d < sundayEnd) {
+      sessionsThisWeek += 1;
+      const idx = d.getDay() === 0 ? 6 : d.getDay() - 1;
+      dayActive[idx] = true;
+    }
+  }
+
+  const pct = Math.min(100, Math.round((sessionsThisWeek / WEEKLY_TARGET) * 100));
+  return { sessionsThisWeek, pct, dayActive };
+}
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   authConfigured,
@@ -37,6 +77,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
   profileWarning,
   syncStatus,
+  sessions = [],
+  weightUnit = 'kg',
+  theme = 'light',
+  onChangeWeightUnit,
+  onToggleTheme,
   onAuthSuccess,
   onProfileUpdated,
   onLogout,
@@ -75,6 +120,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const weekly = useMemo(() => computeWeeklyTracker(sessions), [sessions]);
 
   useEffect(() => {
     setDisplayName(profile?.displayName ?? '');
@@ -247,22 +294,123 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const weeklyGoalCard = (
+    <section className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Weekly Goal</h2>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            {weekly.sessionsThisWeek} of {WEEKLY_TARGET} sessions completed
+          </p>
+        </div>
+        <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+          {weekly.pct}%
+        </span>
+      </div>
+      <div className="grid grid-cols-7 gap-1.5 text-center">
+        {DAY_LABELS.map((label, idx) => (
+          <div key={idx} className="space-y-1">
+            <div
+              className={`h-2 rounded-full transition-colors ${
+                weekly.dayActive[idx]
+                  ? 'bg-emerald-500'
+                  : 'bg-slate-200 dark:bg-zinc-800'
+              }`}
+            />
+            <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+              {label}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+
+  const preferencesCard = (
+    <section className="divide-y divide-slate-100 dark:divide-white/[0.06] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900">
+      <div className="flex items-center justify-between gap-3 p-4">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Weight Units</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Updates all weights instantly
+          </p>
+        </div>
+        <div className="inline-flex rounded-xl bg-slate-100 dark:bg-obsidian-850 p-1">
+          <button
+            type="button"
+            onClick={() => onChangeWeightUnit?.('kg')}
+            className={`min-h-[36px] min-w-[44px] rounded-lg px-3 font-mono text-xs font-bold transition-all ${
+              weightUnit === 'kg'
+                ? 'bg-white dark:bg-obsidian-900 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-500 dark:text-zinc-400'
+            }`}
+          >
+            KG
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeWeightUnit?.('lb')}
+            className={`min-h-[36px] min-w-[44px] rounded-lg px-3 font-mono text-xs font-bold transition-all ${
+              weightUnit === 'lb'
+                ? 'bg-white dark:bg-obsidian-900 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-500 dark:text-zinc-400'
+            }`}
+          >
+            LB
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 p-4">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Appearance</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Light or Obsidian Dark
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onToggleTheme?.()}
+          className="app-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-obsidian-850 px-3.5 text-xs font-semibold text-slate-800 dark:text-zinc-200"
+        >
+          {theme === 'dark' ? (
+            <>
+              <Sun className="h-3.5 w-3.5 text-amber-400" />
+              <span>Switch to Light</span>
+            </>
+          ) : (
+            <>
+              <Moon className="h-3.5 w-3.5 text-slate-600" />
+              <span>Switch to Dark</span>
+            </>
+          )}
+        </button>
+      </div>
+    </section>
+  );
+
   if (!user) {
     return (
-      <div className="space-y-6 pb-28">
+      <div className="space-y-4">
         <header>
-          <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em] text-[#18181b]">
-            Profile &amp; sync
+          <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Profile
           </h1>
-          <p className="mt-1 text-[15px] text-[#4b5563]">
-            Your workouts save locally right away. Sign in with email and password to back up your profile and sync automatically across devices.
+          <p className="mt-0.5 text-[13px] text-slate-500 dark:text-zinc-400">
+            Units, appearance, weekly goal &amp; cloud sync.
           </p>
         </header>
 
-        <section className="overflow-hidden rounded-[14px] border border-[#18181b]/10 bg-white">
-          <div className="flex items-center justify-between border-b border-[#18181b]/10 bg-[#f7f7f5] px-5 py-3.5">
-            <span className="text-[14px] font-medium text-[#18181b]">Account access</span>
-            <div className="inline-flex items-center gap-1 rounded-[8px] border border-[#18181b]/10 bg-white p-0.5">
+        {weeklyGoalCard}
+        {preferencesCard}
+
+        {/* Account Access Card */}
+        <section className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/[0.06] bg-slate-50/70 dark:bg-obsidian-850/60 px-4 py-3">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+              Account sync
+            </span>
+            <div className="inline-flex items-center gap-1 rounded-xl bg-slate-200/70 dark:bg-obsidian-900 p-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -270,10 +418,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   setFieldErrors({});
                   setAuthStatus({ kind: 'idle', text: '' });
                 }}
-                className={`min-h-[36px] rounded-[6px] px-3 py-1 text-[13px] font-medium transition-colors ${
+                className={`min-h-[32px] rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
                   authMode === 'login'
-                    ? 'bg-[#15803d] text-white'
-                    : 'text-[#4b5563] hover:text-[#18181b]'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Sign in
@@ -285,10 +433,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   setFieldErrors({});
                   setAuthStatus({ kind: 'idle', text: '' });
                 }}
-                className={`min-h-[36px] rounded-[6px] px-3 py-1 text-[13px] font-medium transition-colors ${
+                className={`min-h-[32px] rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
                   authMode === 'signup'
-                    ? 'bg-[#15803d] text-white'
-                    : 'text-[#4b5563] hover:text-[#18181b]'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Create account
@@ -296,9 +444,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           </div>
 
-          <form onSubmit={(e) => void handleAuthSubmit(e)} noValidate className="space-y-4 p-5">
+          <form onSubmit={(e) => void handleAuthSubmit(e)} noValidate className="space-y-3.5 p-4">
             {!authConfigured && (
-              <div className="rounded-[10px] border border-[#fde68a] bg-[#fffbeb] px-4 py-3 text-[14px] text-[#92400e]">
+              <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
                 Cloud authentication is currently offline or not configured on the server. Local logging still works normally.
               </div>
             )}
@@ -307,7 +455,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div>
                 <label
                   htmlFor="auth-display-name"
-                  className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-zinc-300"
                 >
                   Display name
                 </label>
@@ -321,10 +469,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   aria-invalid={Boolean(fieldErrors.displayName)}
                   aria-describedby={fieldErrors.displayName ? 'auth-display-name-err' : undefined}
                   placeholder="Alex"
-                  className="min-h-[48px] w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] px-3.5 py-2.5 text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                  className="min-h-[46px] w-full rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
                 />
                 {fieldErrors.displayName && (
-                  <p id="auth-display-name-err" className="mt-1.5 text-[13px] text-[#be123c]">
+                  <p id="auth-display-name-err" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                     {fieldErrors.displayName}
                   </p>
                 )}
@@ -334,7 +482,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div>
               <label
                 htmlFor="auth-email"
-                className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-zinc-300"
               >
                 Email address
               </label>
@@ -347,10 +495,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 aria-invalid={Boolean(fieldErrors.email)}
                 aria-describedby={fieldErrors.email ? 'auth-email-err' : undefined}
                 placeholder="you@example.com"
-                className="min-h-[48px] w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] px-3.5 py-2.5 text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                className="min-h-[46px] w-full rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
               />
               {fieldErrors.email && (
-                <p id="auth-email-err" className="mt-1.5 text-[13px] text-[#be123c]">
+                <p id="auth-email-err" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                   {fieldErrors.email}
                 </p>
               )}
@@ -359,7 +507,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div>
               <label
                 htmlFor="auth-password"
-                className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-zinc-300"
               >
                 Password
               </label>
@@ -372,10 +520,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 aria-invalid={Boolean(fieldErrors.password)}
                 aria-describedby={fieldErrors.password ? 'auth-password-err' : undefined}
                 placeholder="Minimum 8 characters"
-                className="min-h-[48px] w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] px-3.5 py-2.5 text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                className="min-h-[46px] w-full rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
               />
               {fieldErrors.password && (
-                <p id="auth-password-err" className="mt-1.5 text-[13px] text-[#be123c]">
+                <p id="auth-password-err" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                   {fieldErrors.password}
                 </p>
               )}
@@ -384,7 +532,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <button
               type="submit"
               disabled={isSubmittingAuth}
-              className="app-btn inline-flex min-h-[48px] w-full items-center justify-center rounded-[10px] bg-[#15803d] px-6 py-2.5 text-base font-semibold text-white hover:bg-[#166534] disabled:opacity-60"
+              className="app-btn inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-emerald-600 hover:bg-emerald-500 px-6 py-2.5 text-sm font-bold text-white shadow-sm shadow-emerald-600/20 disabled:opacity-60"
             >
               {isSubmittingAuth
                 ? authMode === 'signup'
@@ -397,12 +545,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <p
               role="status"
-              className={`min-h-[20px] text-[14px] ${
+              className={`min-h-[18px] text-xs ${
                 authStatus.kind === 'error'
-                  ? 'font-medium text-[#be123c]'
+                  ? 'font-semibold text-rose-600 dark:text-rose-400'
                   : authStatus.kind === 'success'
-                    ? 'font-medium text-[#15803d]'
-                    : 'text-[#57606a]'
+                    ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                    : 'text-slate-500 dark:text-zinc-400'
               }`}
             >
               {authStatus.text}
@@ -410,22 +558,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </form>
         </section>
 
-        <section className="flex flex-col gap-3 rounded-[14px] border border-[#18181b]/10 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+        {/* Local Backup Card */}
+        <section className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-base font-semibold text-[#18181b]">Local backup</h2>
-            <p className="mt-0.5 text-[14px] text-[#4b5563]">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Local backup</h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
               Export your device&apos;s IndexedDB workout history as JSON anytime.
             </p>
             {backupMessage && (
-              <p className="mt-1.5 text-[13px] font-medium text-[#15803d]">{backupMessage}</p>
+              <p className="mt-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                {backupMessage}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={() => void handleExportBackup()}
-            className="app-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-[10px] border border-[#18181b]/15 bg-white px-4 py-2 text-sm font-semibold text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+            className="app-btn inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white"
           >
-            <Download className="h-4 w-4 text-[#15803d]" />
+            <Download className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             <span>Export JSON Backup</span>
           </button>
         </section>
@@ -439,20 +590,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     : 'Not synced yet';
 
   return (
-    <div className="space-y-6 pb-28">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3.5">
+    <div className="space-y-4">
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden="true"
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#15803d]/25 bg-[#ecfdf5] text-lg font-semibold text-[#15803d]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-base font-extrabold text-emerald-700 dark:text-emerald-400"
           >
             {avatarLetter}
           </span>
           <div className="min-w-0">
-            <h1 className="truncate text-[24px] font-semibold leading-tight tracking-[-0.025em] text-[#18181b]">
+            <h1 className="truncate text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
               {profile?.displayName || 'Your profile'}
             </h1>
-            <p className="truncate font-mono text-[13px] text-[#57606a]">{user.email}</p>
+            <p className="truncate font-mono text-xs text-slate-500 dark:text-zinc-400">
+              {user.email}
+            </p>
           </div>
         </div>
 
@@ -460,9 +613,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           type="button"
           disabled={isSyncingNow}
           onClick={() => void handleManualSync()}
-          className="app-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] border border-[#18181b]/15 bg-white px-4 py-2 text-sm font-semibold text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1] disabled:opacity-60"
+          className="app-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-obsidian-900 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-white disabled:opacity-60"
         >
-          <RefreshCw className={`h-4 w-4 text-[#15803d] ${isSyncingNow ? 'animate-spin' : ''}`} />
+          <RefreshCw
+            className={`h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 ${
+              isSyncingNow ? 'animate-spin' : ''
+            }`}
+          />
           <span>{isSyncingNow ? 'Syncing...' : 'Sync now'}</span>
         </button>
       </header>
@@ -470,21 +627,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {profileWarning && (
         <div
           role="alert"
-          className="rounded-[10px] border border-[#fde68a] bg-[#fffbeb] px-4 py-3 text-[14px] text-[#92400e]"
+          className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
         >
           {profileWarning}
         </div>
       )}
 
       {/* Sync Status Strip */}
-      <section className="flex flex-col gap-2 rounded-[14px] border border-[#18181b]/10 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="flex items-center gap-2.5 text-[14px] text-[#18181b]">
+      <section className="flex flex-col gap-1.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
           {syncStatus.state === 'synced' ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803d]" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
           ) : (
-            <Cloud className="h-4 w-4 shrink-0 text-[#57606a]" />
+            <Cloud className="h-4 w-4 shrink-0 text-slate-400 dark:text-zinc-500" />
           )}
-          <span className="font-medium">
+          <span>
             {syncStatus.state === 'synced'
               ? 'Automatic cloud sync active'
               : syncStatus.state === 'pending'
@@ -492,21 +649,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 : 'Offline — saving locally'}
           </span>
         </div>
-        <span className="font-mono text-[13px] text-[#57606a]">Last sync: {lastSyncDisplay}</span>
+        <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
+          Last sync: {lastSyncDisplay}
+        </span>
       </section>
 
-      {/* Profile Settings Form */}
-      <section className="overflow-hidden rounded-[14px] border border-[#18181b]/10 bg-white">
-        <div className="flex items-center gap-2 border-b border-[#18181b]/10 bg-[#f7f7f5] px-5 py-3.5">
-          <User className="h-4 w-4 text-[#15803d]" />
-          <h2 className="text-[15px] font-semibold text-[#18181b]">Training profile</h2>
+      {weeklyGoalCard}
+      {preferencesCard}
+
+      {/* Training Profile Form */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900">
+        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-white/[0.06] bg-slate-50/70 dark:bg-obsidian-850/60 px-4 py-3">
+          <User className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Training profile
+          </h2>
         </div>
 
-        <form onSubmit={(e) => void handleProfileSave(e)} noValidate className="space-y-4 p-5">
+        <form onSubmit={(e) => void handleProfileSave(e)} noValidate className="space-y-3.5 p-4">
           <div>
             <label
               htmlFor="profile-display-name"
-              className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
+              className="mb-1 block text-xs font-semibold text-slate-700 dark:text-zinc-300"
             >
               Display name
             </label>
@@ -519,20 +683,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               aria-invalid={Boolean(profileErrors.displayName)}
               aria-describedby={profileErrors.displayName ? 'profile-display-name-err' : undefined}
               placeholder="Your name"
-              className="min-h-[48px] w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] px-3.5 py-2.5 text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
             />
             {profileErrors.displayName && (
-              <p id="profile-display-name-err" className="mt-1.5 text-[13px] text-[#be123c]">
+              <p id="profile-display-name-err" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                 {profileErrors.displayName}
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="profile-bodyweight"
-                className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-zinc-300"
               >
                 Bodyweight (kg)
               </label>
@@ -548,10 +712,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 aria-invalid={Boolean(profileErrors.bodyweightKg)}
                 aria-describedby={profileErrors.bodyweightKg ? 'profile-bodyweight-err' : undefined}
                 placeholder="Optional (e.g. 74.5)"
-                className="min-h-[48px] w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] px-3.5 py-2.5 font-mono text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2 font-mono text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
               />
               {profileErrors.bodyweightKg && (
-                <p id="profile-bodyweight-err" className="mt-1.5 text-[13px] text-[#be123c]">
+                <p id="profile-bodyweight-err" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                   {profileErrors.bodyweightKg}
                 </p>
               )}
@@ -560,7 +724,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div>
               <label
                 htmlFor="profile-rest-seconds"
-                className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-zinc-300"
               >
                 Default rest timer (seconds)
               </label>
@@ -576,18 +740,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 aria-describedby={
                   profileErrors.defaultRestSeconds ? 'profile-rest-err' : undefined
                 }
-                className="min-h-[48px] w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] px-3.5 py-2.5 font-mono text-base text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2 font-mono text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
               />
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-1.5 flex flex-wrap gap-1">
                 {REST_PRESETS.map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setDefaultRestSeconds(preset)}
-                    className={`min-h-[34px] rounded-[6px] px-2.5 py-1 font-mono text-[13px] font-medium transition-colors ${
+                    className={`min-h-[30px] rounded-lg px-2.5 py-0.5 font-mono text-xs font-bold transition-colors ${
                       defaultRestSeconds === preset
-                        ? 'bg-[#15803d] text-white'
-                        : 'bg-[#f1f1ee] text-[#4b5563] hover:text-[#18181b]'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 dark:bg-obsidian-850 text-slate-600 dark:text-zinc-400'
                     }`}
                   >
                     {preset}s
@@ -595,7 +759,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 ))}
               </div>
               {profileErrors.defaultRestSeconds && (
-                <p id="profile-rest-err" className="mt-1.5 text-[13px] text-[#be123c]">
+                <p id="profile-rest-err" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                   {profileErrors.defaultRestSeconds}
                 </p>
               )}
@@ -605,7 +769,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div>
             <label
               htmlFor="profile-training-goal"
-              className="mb-1.5 block text-[14px] font-medium text-[#18181b]"
+              className="mb-1 block text-xs font-semibold text-slate-700 dark:text-zinc-300"
             >
               Training goal
             </label>
@@ -618,32 +782,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               aria-invalid={Boolean(profileErrors.trainingGoal)}
               aria-describedby={profileErrors.trainingGoal ? 'profile-goal-err' : undefined}
               placeholder="e.g. Hypertrophy focus — progressive overload to 8 reps across all working sets"
-              className="w-full rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] p-3 text-base text-[#18181b] placeholder-[#57606a] focus:border-[#15803d] focus:bg-white focus:outline-none sm:text-sm"
+              className="w-full rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 p-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
             />
             {profileErrors.trainingGoal && (
-              <p id="profile-goal-err" className="mt-1.5 text-[13px] text-[#be123c]">
+              <p id="profile-goal-err" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                 {profileErrors.trainingGoal}
               </p>
             )}
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="submit"
               disabled={isSavingProfile}
-              className="app-btn inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[#15803d] px-5 py-2 text-sm font-semibold text-white hover:bg-[#166534] disabled:opacity-60"
+              className="app-btn inline-flex min-h-[44px] items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2 text-xs font-bold text-white shadow-sm disabled:opacity-60"
             >
               {isSavingProfile ? 'Saving profile...' : 'Save profile'}
             </button>
 
             <p
               role="status"
-              className={`text-[14px] ${
+              className={`text-xs ${
                 profileStatus.kind === 'error'
-                  ? 'font-medium text-[#be123c]'
+                  ? 'font-semibold text-rose-600 dark:text-rose-400'
                   : profileStatus.kind === 'success'
-                    ? 'font-medium text-[#15803d]'
-                    : 'text-[#57606a]'
+                    ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                    : 'text-slate-500 dark:text-zinc-400'
               }`}
             >
               {profileStatus.text}
@@ -652,24 +816,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </form>
       </section>
 
-      {/* Export & Sign Out */}
-      <section className="flex flex-col gap-3 rounded-[14px] border border-[#18181b]/10 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+      {/* Data & Account */}
+      <section className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-base font-semibold text-[#18181b]">Data &amp; account</h2>
-          <p className="mt-0.5 text-[14px] text-[#4b5563]">
-            Signing out flushes your latest workout sync and clears local data on this device.
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Data &amp; account
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+            Signing out flushes your latest sync and clears local data on this device.
           </p>
           {backupMessage && (
-            <p className="mt-1.5 text-[13px] font-medium text-[#15803d]">{backupMessage}</p>
+            <p className="mt-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              {backupMessage}
+            </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void handleExportBackup()}
-            className="app-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] border border-[#18181b]/15 bg-white px-4 py-2 text-sm font-semibold text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+            className="app-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white"
           >
-            <Download className="h-4 w-4 text-[#15803d]" />
+            <Download className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             <span>Export JSON</span>
           </button>
 
@@ -677,10 +845,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             type="button"
             disabled={isLoggingOut}
             onClick={() => void handleLogoutClick()}
-            className={`app-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] border px-4 py-2 text-sm font-semibold disabled:opacity-60 ${
+            className={`app-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold disabled:opacity-60 ${
               confirmLogout
-                ? 'border-[#be123c] bg-[#fff1f2] text-[#be123c]'
-                : 'border-[#18181b]/15 bg-white text-[#4b5563] hover:border-[#be123c]/45 hover:text-[#be123c]'
+                ? 'border-rose-500 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                : 'border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-obsidian-850 text-slate-600 dark:text-zinc-300 hover:border-rose-400 hover:text-rose-600 dark:hover:text-rose-400'
             }`}
           >
             <LogOut className="h-4 w-4" />

@@ -24,15 +24,15 @@ class AppErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#f7f7f5] p-6 text-center text-[#18181b]">
-          <h1 className="text-lg font-semibold">Something went wrong</h1>
-          <p className="mt-2 max-w-md text-sm text-[#4b5563]">
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F8FAFC] dark:bg-obsidian-950 p-6 text-center text-slate-900 dark:text-zinc-100">
+          <h1 className="text-lg font-extrabold tracking-tight">Something went wrong</h1>
+          <p className="mt-2 max-w-md text-sm text-slate-500 dark:text-zinc-400">
             The workout app encountered an unexpected display error. Reload to recover.
           </p>
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[#15803d] px-5 py-2 text-sm font-semibold text-white"
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-500"
           >
             Reload App
           </button>

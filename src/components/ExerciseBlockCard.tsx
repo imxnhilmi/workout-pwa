@@ -8,15 +8,21 @@ import {
   Plus,
   SplitSquareHorizontal,
   Trash2,
-  TrendingUp,
 } from 'lucide-react';
 import { getExerciseHistoryAndPB, type ExerciseHistoryAndPB } from '../db/database';
 import { MAX_REPS, MAX_WEIGHT_KG } from '../domain/backupValidation';
 import { computeTotalWeightKg, isReadyToProgress } from '../domain/calculations';
+import {
+  displayToKg,
+  formatWeight,
+  kgToDisplay,
+  type WeightUnit,
+} from '../domain/units';
 import type { SetTag, WorkoutExerciseBlock, WorkoutSetLog } from '../types/workout';
 
 interface ExerciseBlockCardProps {
   block: WorkoutExerciseBlock;
+  weightUnit?: WeightUnit;
   defaultIncrementKg?: number;
   historyInfo?: ExerciseHistoryAndPB;
   onOpenSwap: (block: WorkoutExerciseBlock) => void;
@@ -43,6 +49,7 @@ const SET_TAG_OPTIONS: Array<{ value: SetTag; label: string }> = [
 
 export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   block,
+  weightUnit = 'kg',
   defaultIncrementKg = 2.5,
   historyInfo: externalHistoryInfo,
   onOpenSwap,
@@ -62,7 +69,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   useEffect(() => {
     setStepKg(INCREMENT_STEPS.includes(defaultIncrementKg) ? defaultIncrementKg : 2.5);
     setDraftValues({});
-  }, [block.exerciseId, defaultIncrementKg]);
+  }, [block.exerciseId, defaultIncrementKg, weightUnit]);
 
   useEffect(() => {
     if (externalHistoryInfo !== undefined) {
@@ -115,10 +122,14 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
     if (!Number.isFinite(parsed)) {
       return;
     }
-    const clamped = isFloat
-      ? Math.min(MAX_WEIGHT_KG, Math.max(0, Math.round(parsed * 100) / 100))
-      : Math.min(MAX_REPS, Math.max(0, Math.trunc(parsed)));
-    onUpdateSet(block.id, setId, { [field]: clamped });
+    if (field === 'weightKg') {
+      const asKg = displayToKg(Math.max(0, parsed), weightUnit);
+      const clampedKg = Math.min(MAX_WEIGHT_KG, Math.max(0, asKg));
+      onUpdateSet(block.id, setId, { weightKg: clampedKg });
+      return;
+    }
+    const clampedReps = Math.min(MAX_REPS, Math.max(0, Math.trunc(parsed)));
+    onUpdateSet(block.id, setId, { [field]: clampedReps });
   };
 
   const handleNumericInputBlur = (
@@ -133,11 +144,11 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
     }
   };
 
-  const adjustWeight = (set: WorkoutSetLog, delta: number) => {
+  const adjustWeight = (set: WorkoutSetLog, deltaKg: number) => {
     clearDraftField(set.id, 'weightKg');
     const nextWeight = Math.min(
       MAX_WEIGHT_KG,
-      Math.max(0, Math.round((set.weightKg + delta) * 100) / 100)
+      Math.max(0, Math.round((set.weightKg + deltaKg) * 100) / 100)
     );
     onUpdateSet(block.id, set.id, { weightKg: nextWeight });
   };
@@ -163,98 +174,103 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
     );
   };
 
-  const weightUnitLabel =
+  const unitSuffix =
     block.loadMode === 'plate_per_side' || block.loadMode === 'per_side_only'
-      ? 'kg/side'
+      ? `${weightUnit}/side`
       : block.loadMode === 'assisted_bw'
-        ? 'kg assist'
-        : 'kg';
+        ? `${weightUnit} assist`
+        : weightUnit;
 
   const resolvedBaseSledKg = block.baseSledKg ?? 0;
 
   return (
-    <article className="overflow-hidden rounded-[14px] border border-[#18181b]/10 bg-white">
+    <article className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 shadow-sm">
       {/* Card Header */}
-      <div className="flex flex-col gap-3 border-b border-[#18181b]/10 p-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[#18181b]">
-              {block.exerciseName}
-            </h2>
-            {showReadyBadge && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[#15803d]/25 bg-[#ecfdf5] px-2 py-0.5 text-[13px] font-medium text-[#15803d]">
-                <TrendingUp className="h-3.5 w-3.5" />
-                <span>Ready to Progress</span>
-              </span>
-            )}
-            {block.isUnilateral && (
-              <span className="inline-flex items-center rounded-md border border-[#fde68a] bg-[#fffbeb] px-2 py-0.5 text-[13px] font-medium text-[#b45309]">
-                Start L
-              </span>
-            )}
+      <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-white/[0.06] space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h2 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                {block.exerciseName}
+              </h2>
+              {showReadyBadge && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                  ↗ Ready to Progress
+                </span>
+              )}
+              {block.isUnilateral && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200/70 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                  Start L
+                </span>
+              )}
+            </div>
+
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
+              {historyInfo?.pbSummary ? (
+                <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-700 dark:text-zinc-200">
+                  <Award className="h-3 w-3 text-amber-500" />
+                  <span>PB: {historyInfo.pbSummary}</span>
+                </span>
+              ) : (
+                <span>No prior PB</span>
+              )}
+              <span>·</span>
+              <span>Target {block.targetRepMax} reps</span>
+              {block.notes && (
+                <>
+                  <span>·</span>
+                  <span>{block.notes}</span>
+                </>
+              )}
+            </div>
           </div>
 
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-[#57606a]">
-            {historyInfo?.pbSummary ? (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[#18181b]">
-                <Award className="h-3.5 w-3.5 text-[#b45309]" />
-                <span>PB: {historyInfo.pbSummary}</span>
-              </span>
-            ) : (
-              <span>No prior PB</span>
-            )}
-            <span className="text-[#18181b]/20" aria-hidden="true">•</span>
-            <span>Target {block.targetRepMax} reps</span>
-            {block.notes && (
-              <>
-                <span className="text-[#18181b]/20" aria-hidden="true">•</span>
-                <span className="text-[#4b5563]">{block.notes}</span>
-              </>
-            )}
-          </div>
+          <span className="font-mono text-[10px] uppercase font-bold text-slate-400 dark:text-zinc-500 shrink-0 pt-0.5">
+            {unitSuffix}
+          </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        {/* Action Row: Unilateral L/R & Swap */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             aria-pressed={block.isUnilateral}
             onClick={() => onToggleUnilateral(block.id, !block.isUnilateral)}
-            className={`app-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium ${
+            className={`app-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
               block.isUnilateral
-                ? 'border-[#15803d]/35 bg-[#ecfdf5] text-[#15803d]'
-                : 'border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]'
+                ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-obsidian-800'
             }`}
-            title="Toggle between Bilateral and Unilateral Left/Right rep tracking"
           >
-            <SplitSquareHorizontal className="h-4 w-4" />
+            <SplitSquareHorizontal className="h-3.5 w-3.5" />
             <span>Unilateral L/R</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenSwap(block)}
-            className="app-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-[#18181b]/15 bg-white px-3 py-2 text-[13px] font-medium text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+            className="app-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 hover:bg-slate-100 dark:hover:bg-obsidian-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200"
           >
-            <ArrowLeftRight className="h-4 w-4 text-[#15803d]" />
+            <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Swap</span>
           </button>
         </div>
       </div>
 
-      {/* Micro-Increment Step Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#18181b]/[0.08] bg-[#f7f7f5] px-4 py-2.5 sm:px-5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[13px] font-medium text-[#57606a]">Step</span>
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-[#18181b]/10 bg-white p-0.5">
+      {/* Micro-Increment Step Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-obsidian-850/60 border-b border-slate-100 dark:border-white/[0.06] px-3.5 py-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <span className="text-[11px] font-semibold text-slate-400 dark:text-zinc-500">Step</span>
+          <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-200/60 dark:bg-obsidian-900 p-0.5">
             {INCREMENT_STEPS.map((inc) => (
               <button
                 key={inc}
                 type="button"
                 onClick={() => setStepKg(inc)}
-                className={`min-h-[34px] rounded-[6px] px-2.5 py-1 font-mono text-[13px] font-medium transition-colors ${
+                className={`min-h-[30px] rounded-md px-2 py-0.5 font-mono text-[11px] font-bold transition-all ${
                   stepKg === inc
-                    ? 'bg-[#15803d] text-white'
-                    : 'text-[#4b5563] hover:text-[#18181b]'
+                    ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-obsidian-950 shadow-sm'
+                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {inc}kg
@@ -264,21 +280,21 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
         </div>
 
         {block.loadMode === 'plate_per_side' && (
-          <span className="font-mono text-[13px] font-medium text-[#15803d]">
-            Base sled {resolvedBaseSledKg} kg
+          <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+            +{formatWeight(resolvedBaseSledKg, weightUnit)} sled
           </span>
         )}
         {block.loadMode === 'assisted_bw' && (
-          <span className="text-[13px] text-[#57606a]">
-            Lower assist = heavier load
+          <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+            Lower assist = heavier
           </span>
         )}
       </div>
 
-      {/* Hairlined Set Rows */}
-      <div className="divide-y divide-[#18181b]/[0.08]">
+      {/* Set Rows */}
+      <div className="p-3 space-y-2">
         {block.sets.map((set) => {
-          const totalSledWeight =
+          const totalSledWeightKg =
             block.loadMode === 'plate_per_side'
               ? computeTotalWeightKg(set.weightKg, 'plate_per_side', resolvedBaseSledKg)
               : undefined;
@@ -289,40 +305,38 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
             set.repsRight !== undefined &&
             set.repsLeft !== set.repsRight;
 
+          const displayWeight = kgToDisplay(set.weightKg, weightUnit);
+
           return (
             <div
               key={set.id}
-              className={`relative px-4 py-3.5 transition-colors sm:px-5 ${
-                set.completed ? 'bg-[#ecfdf5]/60' : ''
+              className={`rounded-xl p-2.5 transition-colors space-y-2.5 ${
+                set.completed
+                  ? 'bg-emerald-500/10 ring-1 ring-emerald-500/25'
+                  : 'bg-slate-50 dark:bg-obsidian-850'
               }`}
             >
-              {set.completed && (
-                <span
-                  className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#15803d]"
-                  aria-hidden="true"
-                />
-              )}
-
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#f1f1ee] font-mono text-[13px] font-semibold text-[#18181b]">
+              {/* Top Mini Bar: Set #, Effort Tags, Imbalance/Remove */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white dark:bg-obsidian-900 border border-slate-200/80 dark:border-white/10 font-mono text-[11px] font-bold text-slate-600 dark:text-zinc-300">
                     {set.setNumber}
                   </span>
 
-                  <div className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-[#18181b]/10 bg-[#f7f7f5] p-0.5">
+                  <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-white dark:bg-obsidian-900 border border-slate-200/80 dark:border-white/[0.08] p-0.5">
                     {SET_TAG_OPTIONS.map((tagOpt) => (
                       <button
                         key={tagOpt.value}
                         type="button"
                         onClick={() => onUpdateSet(block.id, set.id, { tag: tagOpt.value })}
-                        className={`min-h-[32px] rounded-[6px] px-2.5 py-1 text-[13px] font-medium transition-colors ${
+                        className={`min-h-[28px] rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                           set.tag === tagOpt.value
                             ? tagOpt.value === 'fail'
-                              ? 'bg-[#fff1f2] text-[#be123c] ring-1 ring-[#fecdd3]'
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                               : tagOpt.value === 'warmup'
-                                ? 'bg-[#fffbeb] text-[#b45309] ring-1 ring-[#fde68a]'
-                                : 'bg-[#ecfdf5] text-[#15803d] ring-1 ring-[#15803d]/25'
-                            : 'text-[#57606a] hover:text-[#18181b]'
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'text-slate-400 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-200'
                         }`}
                       >
                         {tagOpt.label}
@@ -331,87 +345,78 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {hasImbalance && (
-                    <span className="rounded-md border border-[#fde68a] bg-[#fffbeb] px-2 py-0.5 font-mono text-[13px] font-medium text-[#b45309]">
-                      {set.repsLeft}L / {set.repsRight}R
+                    <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                      {set.repsLeft}L/{set.repsRight}R
                     </span>
                   )}
                   {block.sets.length > 1 && (
                     <button
                       type="button"
                       onClick={() => onRemoveSet(block.id, set.id)}
-                      className="flex h-11 w-11 items-center justify-center rounded-lg text-[#57606a] hover:bg-[#fff1f2] hover:text-[#be123c]"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600"
                       aria-label={`Remove set ${set.setNumber}`}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                {/* Weight Stepper */}
+              {/* Controls: Weight, Reps (Bilateral or L/R), Complete */}
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                {/* Weight */}
                 <div className="flex flex-col">
-                  <span className="mb-1.5 text-[13px] font-medium text-[#4b5563]">
-                    Load ({weightUnitLabel})
+                  <span className="mb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                    Load ({unitSuffix})
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => adjustWeight(set, -stepKg)}
-                      className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+                      className="app-btn flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                       aria-label="Decrease weight"
                     >
-                      <Minus className="h-4 w-4" />
+                      <Minus className="h-3.5 w-3.5" />
                     </button>
                     <input
                       type="number"
                       min={0}
-                      max={MAX_WEIGHT_KG}
+                      max={MAX_WEIGHT_KG * 2.5}
                       step="any"
                       inputMode="decimal"
-                      value={getNumericInputValue(set.id, 'weightKg', set.weightKg)}
+                      value={getNumericInputValue(set.id, 'weightKg', displayWeight)}
                       onChange={(e) =>
                         handleNumericInputChange(set.id, 'weightKg', e.target.value, true)
                       }
                       onBlur={() => handleNumericInputBlur(set.id, 'weightKg')}
-                      className="h-11 w-20 rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-center font-mono text-base font-semibold text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                      className="h-10 w-16 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-center font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                       aria-label={`Set ${set.setNumber} weight`}
                     />
                     <button
                       type="button"
                       onClick={() => adjustWeight(set, stepKg)}
-                      className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+                      className="app-btn flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                       aria-label="Increase weight"
                     >
-                      <Plus className="h-4 w-4" />
+                      <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  {totalSledWeight !== undefined && (
-                    <span className="mt-1.5 font-mono text-[13px] font-medium text-[#15803d]">
-                      = {totalSledWeight} kg total (incl. {resolvedBaseSledKg} kg sled)
-                    </span>
-                  )}
-                  {block.loadMode === 'assisted_bw' && (
-                    <span className="mt-1.5 font-mono text-[13px] text-[#57606a]">
-                      BW - {set.weightKg} kg
-                    </span>
-                  )}
                 </div>
 
-                {/* Reps Stepper(s) */}
+                {/* Reps */}
                 {block.isUnilateral ? (
-                  <div className="flex flex-wrap items-end gap-3">
+                  <div className="flex flex-wrap items-end gap-2">
                     <div className="flex flex-col">
-                      <span className="mb-1.5 text-[13px] font-medium text-[#b45309]">
+                      <span className="mb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
                         L Reps
                       </span>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => adjustReps(set, 'repsLeft', -1)}
-                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+                          className="app-btn flex h-10 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                           aria-label="Decrease Left Reps"
                         >
                           <Minus className="h-3.5 w-3.5" />
@@ -430,13 +435,13 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                             handleNumericInputChange(set.id, 'repsLeft', e.target.value, false)
                           }
                           onBlur={() => handleNumericInputBlur(set.id, 'repsLeft')}
-                          className="h-11 w-14 rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-center font-mono text-base font-semibold text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                          className="h-10 w-12 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-center font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                           aria-label={`Set ${set.setNumber} Left Reps`}
                         />
                         <button
                           type="button"
                           onClick={() => adjustReps(set, 'repsLeft', 1)}
-                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+                          className="app-btn flex h-10 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                           aria-label="Increase Left Reps"
                         >
                           <Plus className="h-3.5 w-3.5" />
@@ -445,14 +450,14 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                     </div>
 
                     <div className="flex flex-col">
-                      <span className="mb-1.5 text-[13px] font-medium text-[#15803d]">
+                      <span className="mb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                         R Reps
                       </span>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => adjustReps(set, 'repsRight', -1)}
-                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+                          className="app-btn flex h-10 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                           aria-label="Decrease Right Reps"
                         >
                           <Minus className="h-3.5 w-3.5" />
@@ -471,13 +476,13 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                             handleNumericInputChange(set.id, 'repsRight', e.target.value, false)
                           }
                           onBlur={() => handleNumericInputBlur(set.id, 'repsRight')}
-                          className="h-11 w-14 rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-center font-mono text-base font-semibold text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                          className="h-10 w-12 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-center font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                           aria-label={`Set ${set.setNumber} Right Reps`}
                         />
                         <button
                           type="button"
                           onClick={() => adjustReps(set, 'repsRight', 1)}
-                          className="app-btn flex h-11 w-10 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+                          className="app-btn flex h-10 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                           aria-label="Increase Right Reps"
                         >
                           <Plus className="h-3.5 w-3.5" />
@@ -487,17 +492,17 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                   </div>
                 ) : (
                   <div className="flex flex-col">
-                    <span className="mb-1.5 text-[13px] font-medium text-[#4b5563]">
+                    <span className="mb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                       Reps
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => adjustReps(set, 'reps', -1)}
-                        className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+                        className="app-btn flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                         aria-label="Decrease Reps"
                       >
-                        <Minus className="h-4 w-4" />
+                        <Minus className="h-3.5 w-3.5" />
                       </button>
                       <input
                         type="number"
@@ -513,63 +518,63 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                           handleNumericInputChange(set.id, 'reps', e.target.value, false)
                         }
                         onBlur={() => handleNumericInputBlur(set.id, 'reps')}
-                        className="h-11 w-16 rounded-[10px] border border-[#18181b]/15 bg-[#f7f7f5] text-center font-mono text-base font-semibold text-[#18181b] focus:border-[#15803d] focus:bg-white focus:outline-none"
+                        className="h-10 w-14 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-center font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                         aria-label={`Set ${set.setNumber} Reps`}
                       />
                       <button
                         type="button"
                         onClick={() => adjustReps(set, 'reps', 1)}
-                        className="app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#18181b]/15 bg-white text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+                        className="app-btn flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-200"
                         aria-label="Increase Reps"
                       >
-                        <Plus className="h-4 w-4" />
+                        <Plus className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
                 )}
 
                 {/* Complete Set Button */}
-                <div className="flex flex-col items-end">
-                  <span className="mb-1.5 text-[13px] font-medium text-[#4b5563]">
-                    Done
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleCompleted(set)}
-                    className={`app-btn flex h-11 w-11 items-center justify-center rounded-[10px] border font-semibold ${
-                      set.completed
-                        ? 'border-[#15803d] bg-[#15803d] text-white'
-                        : 'border-[#18181b]/15 bg-white text-[#57606a] hover:border-[#15803d] hover:text-[#15803d]'
-                    }`}
-                    aria-label={`Complete set ${set.setNumber}`}
-                  >
-                    {set.tag === 'fail' && set.completed ? (
-                      <Flame className="h-5 w-5" />
-                    ) : (
-                      <Check className="h-5 w-5" />
-                    )}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleToggleCompleted(set)}
+                  className={`app-btn flex h-10 w-10 items-center justify-center rounded-lg transition-all ${
+                    set.completed
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-white dark:bg-obsidian-900 border border-slate-200 dark:border-white/10 text-slate-400 hover:border-emerald-500 hover:text-emerald-600'
+                  }`}
+                  aria-label={`Complete set ${set.setNumber}`}
+                >
+                  {set.tag === 'fail' && set.completed ? (
+                    <Flame className="h-4 w-4" />
+                  ) : (
+                    <Check className="h-4 w-4" strokeWidth={2.6} />
+                  )}
+                </button>
               </div>
+
+              {totalSledWeightKg !== undefined && (
+                <div className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  = {formatWeight(totalSledWeightKg, weightUnit)} total (incl.{' '}
+                  {formatWeight(resolvedBaseSledKg, weightUnit)} sled)
+                </div>
+              )}
+              {block.loadMode === 'assisted_bw' && (
+                <div className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">
+                  BW - {formatWeight(set.weightKg, weightUnit)}
+                </div>
+              )}
             </div>
           );
         })}
-      </div>
 
-      {/* Card Footer */}
-      <div className="flex items-center justify-between border-t border-[#18181b]/[0.08] bg-[#f7f7f5] px-4 py-2.5 sm:px-5">
         <button
           type="button"
           onClick={() => onAddSet(block.id)}
-          className="app-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-[#18181b]/15 bg-white px-3.5 py-2 text-[13px] font-medium text-[#18181b] hover:border-[#18181b]/30 hover:bg-[#f4f4f1]"
+          className="mt-1 w-full min-h-[38px] rounded-xl text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors flex items-center justify-center gap-1"
         >
-          <Plus className="h-4 w-4 text-[#15803d]" />
+          <Plus className="h-3.5 w-3.5" />
           <span>Add Set</span>
         </button>
-
-        <span className="font-mono text-[13px] text-[#57606a]">
-          Rest {block.restSeconds}s
-        </span>
       </div>
     </article>
   );
