@@ -22,6 +22,7 @@ import {
   resolveSupabaseConfig,
 } from '../../../server/supabaseSync';
 import { db, ensureSeeded } from '../../db/database';
+import { SAMPLE_HISTORY_SESSIONS } from '../../db/__tests__/seedFixtures';
 import {
   exportDatabasePayload,
   getSupabaseServerStatus,
@@ -39,6 +40,7 @@ describe('Backup, Restore, Auth & Server Security', () => {
   });
 
   it('exports full IndexedDB state to JSON and restores it cleanly into an empty database', async () => {
+    await db.sessions.bulkPut(SAMPLE_HISTORY_SESSIONS);
     const payload = await exportDatabasePayload();
     expect(payload.version).toBe(1);
     expect(payload.exercises.length).toBeGreaterThanOrEqual(24);

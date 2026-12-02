@@ -17,6 +17,10 @@ create table if not exists public.user_profiles (
 
 alter table public.user_profiles enable row level security;
 
+grant usage on schema public to authenticated;
+revoke all on public.user_profiles from anon;
+grant select, insert, update, delete on public.user_profiles to authenticated;
+
 drop policy if exists "Users can view own profile" on public.user_profiles;
 create policy "Users can view own profile"
   on public.user_profiles
@@ -78,6 +82,9 @@ create table if not exists public.workout_snapshots (
 );
 
 alter table public.workout_snapshots enable row level security;
+
+revoke all on public.workout_snapshots from anon;
+grant select, insert, update, delete on public.workout_snapshots to authenticated;
 
 -- Remove any legacy public/anon permissive policies if present
 drop policy if exists "Allow anon read workout_snapshots" on public.workout_snapshots;

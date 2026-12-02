@@ -13,6 +13,7 @@ import {
   swapExerciseInSessionBlock,
   updateSetInBlock,
 } from '../database';
+import { SAMPLE_HISTORY_SESSIONS } from './seedFixtures';
 
 describe('Dexie WorkoutDatabase, Seeding, and Type-to-Swap', () => {
   beforeEach(async () => {
@@ -38,6 +39,11 @@ describe('Dexie WorkoutDatabase, Seeding, and Type-to-Swap', () => {
     expect(lower?.defaultExerciseIds).toHaveLength(7);
     expect(arms?.defaultExerciseIds).toHaveLength(6);
     expect(arms?.defaultExerciseIds[0]).toBe('tricep-pushdown-dual-cable');
+
+    // New users start with exercises & templates only — zero pre-logged workout sessions
+    expect(await db.sessions.count()).toBe(0);
+    const freshSession = await startSessionFromTemplate('upper');
+    expect(freshSession.blocks[0].sets[0].weightKg).toBe(0);
   });
 
   it('is idempotent when ensureSeeded is called multiple times', async () => {
@@ -49,6 +55,7 @@ describe('Dexie WorkoutDatabase, Seeding, and Type-to-Swap', () => {
   });
 
   it('populates last logged weights and sets when starting an Upper session, and swaps to existing or brand-new typed exercise without creating duplicates (Review Focus #4)', async () => {
+    await db.sessions.bulkPut(SAMPLE_HISTORY_SESSIONS);
     const session = await startSessionFromTemplate('upper');
     expect(session.blocks[0].exerciseName).toBe('Incline DB Chest Press');
     expect(session.blocks[0].sets[0].weightKg).toBe(22.5);
@@ -78,6 +85,7 @@ describe('Dexie WorkoutDatabase, Seeding, and Type-to-Swap', () => {
   });
 
   it('allows toggling an active exercise block between Bilateral and Unilateral while preserving set rep counts', async () => {
+    await db.sessions.bulkPut(SAMPLE_HISTORY_SESSIONS);
     const session = await startSessionFromTemplate('upper');
     const blockId = session.blocks[0].id; // Incline DB Chest Press (starts bilateral: 7, 7)
     expect(session.blocks[0].isUnilateral).toBe(false);
@@ -93,6 +101,7 @@ describe('Dexie WorkoutDatabase, Seeding, and Type-to-Swap', () => {
   });
 
   it('computes PB, progression history points, and Ready to Progress status from seeded history', async () => {
+    await db.sessions.bulkPut(SAMPLE_HISTORY_SESSIONS);
     const cableChest = await db.exercises.where('name').equals('Cable Chest Press').first();
     const stats = await getExerciseHistoryAndPB(cableChest!.id);
     expect(stats.pbWeightKg).toBe(50);

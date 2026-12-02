@@ -21,7 +21,7 @@ import type {
   WorkoutSetLog,
   WorkoutTemplate,
 } from '../types/workout';
-import { DEFAULT_TEMPLATES, INITIAL_EXERCISES, INITIAL_SESSIONS } from './seedData';
+import { DEFAULT_TEMPLATES, INITIAL_EXERCISES } from './seedData';
 
 export class WorkoutDatabase extends Dexie {
   exercises!: Table<Exercise, string>;
@@ -72,12 +72,11 @@ function sanitizeReps(value: number, fallback: number): number {
 }
 
 export async function ensureSeeded(): Promise<void> {
-  await db.transaction('rw', db.exercises, db.templates, db.sessions, async () => {
+  await db.transaction('rw', db.exercises, db.templates, async () => {
     const exerciseCount = await db.exercises.count();
     if (exerciseCount === 0) {
       await db.exercises.bulkPut(INITIAL_EXERCISES);
       await db.templates.bulkPut(DEFAULT_TEMPLATES);
-      await db.sessions.bulkPut(INITIAL_SESSIONS);
       return;
     }
 
@@ -283,7 +282,7 @@ async function buildExerciseBlock(
     { length: templateSetsCount },
     (_, idx): WorkoutSetLog => {
       const prevSet = lastBlock?.sets[idx] ?? lastBlock?.sets[lastBlock.sets.length - 1];
-      const weightKg = prevSet?.weightKg ?? 20;
+      const weightKg = prevSet?.weightKg ?? 0;
       const totalWeightKg =
         exercise.loadMode === 'plate_per_side'
           ? computeTotalWeightKg(weightKg, exercise.loadMode, exercise.baseSledKg)

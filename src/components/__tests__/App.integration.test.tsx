@@ -4,7 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
 import { RestTimerBar } from '../RestTimerBar';
-import { db } from '../../db/database';
+import { db, ensureSeeded } from '../../db/database';
+import { SAMPLE_HISTORY_SESSIONS } from '../../db/__tests__/seedFixtures';
 
 describe('Gym Workout Tracker PWA UI Integration', () => {
   beforeEach(async () => {
@@ -13,6 +14,8 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
   });
 
   it('renders templates, starts an Upper workout, shows live PB in Swap modal, resets Swap modal on dismiss, and swaps an exercise', async () => {
+    await ensureSeeded();
+    await db.sessions.bulkPut(SAMPLE_HISTORY_SESSIONS);
     render(<App />);
 
     await waitFor(() => {
@@ -67,6 +70,8 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
   });
 
   it('persists draft session notes across tab switches and allows clearing numeric inputs smoothly while typing', async () => {
+    await ensureSeeded();
+    await db.sessions.bulkPut(SAMPLE_HISTORY_SESSIONS);
     render(<App />);
 
     await waitFor(() => {
@@ -183,17 +188,17 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
     // Confirm Backup tab has been removed
     expect(screen.queryByRole('button', { name: /Backup/i })).not.toBeInTheDocument();
 
-    // Navigate to Progress tab
+    // Navigate to Progress tab — exercises are retained with zero logged sessions for new users
     fireEvent.click(screen.getByRole('button', { name: /Progress/i }));
     await waitFor(() => {
       expect(screen.getByText(/Personal Best Directory/i)).toBeInTheDocument();
       expect(screen.getAllByText(/Free-Weight 45° Leg Press/i).length).toBeGreaterThan(0);
     });
 
-    // Navigate to History tab
+    // Navigate to History tab — brand-new users have no workout logs yet
     fireEvent.click(screen.getByRole('button', { name: /History/i }));
     await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /Copy as Text Log/i }).length).toBeGreaterThan(0);
+      expect(screen.getByText(/No completed workout sessions yet\./i)).toBeInTheDocument();
     });
   });
 
