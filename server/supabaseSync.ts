@@ -39,8 +39,6 @@ export function resolveSupabaseConfig(
   const apiKey = (
     env.SUPABASE_API_KEY ??
     env.SUPABASE_ANON_KEY ??
-    env.SUPABASE_SECRET_KEY ??
-    env.SUPABASE_SERVICE_ROLE_KEY ??
     ''
   ).trim();
 

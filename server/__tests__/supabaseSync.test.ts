@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../apiSecurity';
+import { resolveSessionFromRequest } from '../supabaseAuth';
 import {
   NORMALIZED_PULL_RPC,
   NORMALIZED_PUSH_RPC,
   pullSnapshotFromSupabase,
   pushSnapshotToSupabase,
+  resolveSupabaseConfig,
 } from '../supabaseSync';
 import { DEFAULT_TEMPLATES, INITIAL_EXERCISES } from '../../src/db/seedData';
 import { SAMPLE_HISTORY_SESSIONS } from '../../src/db/__tests__/seedFixtures';
@@ -169,5 +173,102 @@ describe('Normalized Relational SQL Sync RPCs', () => {
     expect(sql).toMatch(/=\s*1\s+then/i);
     // assisted_bw volume must incorporate user_profiles.bodyweight_kg (0 when null)
     expect(sql).toMatch(/left\s+join\s+public\.user_profiles/i);
+  });
+
+  it('rejects SUPABASE_SERVICE_ROLE_KEY and SUPABASE_SECRET_KEY fallbacks in resolveSupabaseConfig', () => {
+    expect(
+      resolveSupabaseConfig({
+        SUPABASE_URL: 'https://demo.supabase.co',
+        SUPABASE_SERVICE_ROLE_KEY: 'eyJ.service.role',
+      })
+    ).toBeNull();
+
+    expect(
+      resolveSupabaseConfig({
+        SUPABASE_URL: 'https://demo.supabase.co',
+        SUPABASE_SECRET_KEY: 'sb_secret_xyz',
+      })
+    ).toBeNull();
+
+    expect(
+      resolveSupabaseConfig({
+        SUPABASE_URL: 'https://demo.supabase.co',
+        SUPABASE_ANON_KEY: 'sb_anon_xyz',
+      })
+    ).toEqual({
+      url: 'https://demo.supabase.co',
+      apiKey: 'sb_anon_xyz',
+    });
+  });
+
+  it('coalesces concurrent refresh-token requests and does not clear cookies on transient 5xx errors', async () => {
+    const makeReq = () =>
+      ({
+        headers: {
+          cookie: `${ACCESS_COOKIE_NAME}=expired.jwt.token; ${REFRESH_COOKIE_NAME}=rt-single-use-1`,
+        },
+      }) as unknown as IncomingMessage;
+
+    const makeRes = () => {
+      const setHeader = vi.fn();
+      return { setHeader } as unknown as ServerResponse & { setHeader: ReturnType<typeof vi.fn> };
+    };
+
+    let refreshCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/auth/v1/user')) {
+          return { ok: false, status: 401, json: async () => ({}) };
+        }
+        if (url.includes('/auth/v1/token?grant_type=refresh_token')) {
+          refreshCalls += 1;
+          // Simulate slight network latency so concurrent callers overlap
+          await new Promise((r) => setTimeout(r, 20));
+          if (refreshCalls > 1) {
+            return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              access_token: 'new.access.jwt',
+              refresh_token: 'rt-rotated-2',
+              user: { id: TEST_AUTH.userId, email: 'lifter@example.com' },
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      })
+    );
+
+    const resA = makeRes();
+    const resB = makeRes();
+    const [sessA, sessB] = await Promise.all([
+      resolveSessionFromRequest(makeReq(), resA, TEST_ENV),
+      resolveSessionFromRequest(makeReq(), resB, TEST_ENV),
+    ]);
+
+    expect(refreshCalls).toBe(1);
+    expect(sessA?.accessToken).toBe('new.access.jwt');
+    expect(sessB?.accessToken).toBe('new.access.jwt');
+
+    // Transient 503 during refresh must NOT clear auth cookies
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/auth/v1/user')) {
+          return { ok: false, status: 401, json: async () => ({}) };
+        }
+        return { ok: false, status: 503, json: async () => ({}) };
+      })
+    );
+
+    const resTransient = makeRes();
+    const sessTransient = await resolveSessionFromRequest(makeReq(), resTransient, TEST_ENV);
+    expect(sessTransient).toBeNull();
+    expect(resTransient.setHeader).not.toHaveBeenCalled();
   });
 });

@@ -176,11 +176,17 @@ async function fetchAuthUserByToken(
   }
 }
 
-async function refreshSupabaseSession(
+type RefreshSessionResult =
+  | { ok: true; accessToken: string; refreshToken: string; user: AuthUser }
+  | { ok: false; invalid: boolean };
+
+const inFlightRefreshes = new Map<string, Promise<RefreshSessionResult>>();
+
+async function executeRefreshSupabaseSession(
   url: string,
   apiKey: string,
   refreshToken: string
-): Promise<{ accessToken: string; refreshToken: string; user: AuthUser } | null> {
+): Promise<RefreshSessionResult> {
   try {
     const res = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
       method: 'POST',
@@ -188,23 +194,42 @@ async function refreshSupabaseSession(
       body: JSON.stringify({ refresh_token: refreshToken }),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      return { ok: false, invalid: res.status === 400 || res.status === 401 };
+    }
     const data = (await res.json()) as {
       access_token?: string;
       refresh_token?: string;
       user?: { id?: string; email?: string };
     };
     if (!data.access_token || !data.refresh_token || !data.user?.id || !data.user?.email) {
-      return null;
+      return { ok: false, invalid: true };
     }
     return {
+      ok: true,
       accessToken: data.access_token,
       refreshToken: data.refresh_token,
       user: { id: data.user.id, email: data.user.email },
     };
   } catch {
-    return null;
+    return { ok: false, invalid: false };
   }
+}
+
+function refreshSupabaseSession(
+  url: string,
+  apiKey: string,
+  refreshToken: string
+): Promise<RefreshSessionResult> {
+  const existing = inFlightRefreshes.get(refreshToken);
+  if (existing) {
+    return existing;
+  }
+  const job = executeRefreshSupabaseSession(url, apiKey, refreshToken).finally(() => {
+    inFlightRefreshes.delete(refreshToken);
+  });
+  inFlightRefreshes.set(refreshToken, job);
+  return job;
 }
 
 export async function resolveSessionFromRequest(
@@ -229,11 +254,13 @@ export async function resolveSessionFromRequest(
 
   if (refreshToken) {
     const refreshed = await refreshSupabaseSession(config.url, config.apiKey, refreshToken);
-    if (refreshed) {
+    if (refreshed.ok) {
       setAuthCookies(res, refreshed.accessToken, refreshed.refreshToken, secure);
       return { user: refreshed.user, accessToken: refreshed.accessToken };
     }
-    clearAuthCookies(res, secure);
+    if (refreshed.invalid) {
+      clearAuthCookies(res, secure);
+    }
   }
 
   return null;

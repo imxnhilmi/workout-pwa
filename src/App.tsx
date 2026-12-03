@@ -228,7 +228,9 @@ export default function App() {
     }
 
     let cancelled = false;
+    let initialAuthSettled = false;
     Promise.all([refreshData(), fetchAuthSession()]).then(([, sessionState]) => {
+      initialAuthSettled = true;
       if (cancelled) return;
       setAuthConfigured(sessionState.configured);
       setProfileWarning(sessionState.profileWarning);
@@ -259,10 +261,12 @@ export default function App() {
     });
 
     const handleOnline = () => {
-      void triggerSyncCycle();
+      if (initialAuthSettled) {
+        void triggerSyncCycle();
+      }
     };
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (initialAuthSettled && document.visibilityState === 'visible') {
         void triggerSyncCycle();
       }
     };
