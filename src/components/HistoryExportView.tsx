@@ -161,14 +161,14 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
 
       <header className="flex items-end justify-between gap-2">
         <div>
-          <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white">
             History
           </h1>
-          <p className="mt-0.5 text-[13px] text-slate-500 dark:text-zinc-400">
-            Tap any session to inspect sets or copy plain-text notes.
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+            Tap any session to inspect sets or copy plain-text notes
           </p>
         </div>
-        <span className="shrink-0 rounded-full bg-slate-200/70 dark:bg-white/10 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-700 dark:text-zinc-300 tabular-nums">
+        <span className="shrink-0 rounded-full bg-slate-200/70 dark:bg-white/10 px-2.5 py-1 font-mono text-xs font-medium text-slate-700 dark:text-zinc-300 tabular-nums">
           {completedSessions.length} {completedSessions.length === 1 ? 'log' : 'logs'}
         </span>
       </header>
@@ -196,7 +196,7 @@ export const HistoryExportView: React.FC<HistoryExportViewProps> = ({
             return (
               <article
                 key={session.id}
-                className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 transition-all"
+                className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 transition-colors"
               >
                 <button
                   type="button"

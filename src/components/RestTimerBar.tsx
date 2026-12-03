@@ -162,7 +162,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
 
   return (
     <div
-      className={`fixed bottom-[86px] left-3.5 right-3.5 z-40 mx-auto max-w-md overflow-hidden rounded-2xl shadow-xl transition-colors ${
+      className={`fixed bottom-[88px] left-4 right-4 z-40 mx-auto max-w-md overflow-hidden rounded-2xl shadow-lg transition-colors ${
         isDone
           ? 'bg-emerald-600 text-white'
           : 'bg-slate-900 dark:bg-obsidian-850 text-white border border-white/10'
@@ -170,32 +170,35 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
       role="region"
       aria-label="Rest Timer"
     >
-      <div className="h-[3px] w-full bg-white/15">
+      <div className="h-1 w-full bg-white/15">
         <div
-          className={`h-full transition-all duration-300 ${isDone ? 'bg-white' : 'bg-emerald-400'}`}
+          className={`h-full transition-[width] duration-300 ${isDone ? 'bg-white' : 'bg-emerald-400'}`}
           style={{ width: `${pct}%` }}
         />
       </div>
 
-      <div className="px-3.5 py-3 space-y-2.5">
+      <div className="px-4 py-3 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Timer className={`h-4 w-4 shrink-0 ${isDone ? 'text-white' : 'text-emerald-400'}`} />
+          <div className="flex min-w-0 items-center gap-2">
+            <Timer
+              className={`h-4 w-4 shrink-0 ${isDone ? 'text-white' : 'text-emerald-400'}`}
+              strokeWidth={1.75}
+            />
             <div className="min-w-0">
               <div className="flex items-baseline gap-1.5">
                 <span
-                  className={`font-mono text-lg font-bold tabular-nums ${
+                  className={`font-mono text-lg font-semibold tabular-nums ${
                     isDone ? 'text-white' : 'text-emerald-400'
                   }`}
                 >
-                  {isDone ? 'REST COMPLETE!' : formattedTime}
+                  {isDone ? 'Rest complete' : formattedTime}
                 </span>
                 {!isDone && (
-                  <span className="font-mono text-[11px] text-slate-400">/ {totalSeconds}s</span>
+                  <span className="font-mono text-xs text-slate-400">/ {totalSeconds}s</span>
                 )}
               </div>
               {exerciseName && (
-                <p className="truncate text-[11px] text-slate-300">Next: {exerciseName}</p>
+                <p className="truncate text-xs text-slate-300">Next: {exerciseName}</p>
               )}
             </div>
           </div>
@@ -204,19 +207,19 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
             <button
               type="button"
               onClick={() => handleAdjustSeconds(-15)}
-              className="app-btn inline-flex min-h-[34px] items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 px-2.5 font-mono text-[11px] font-semibold"
+              className="app-btn inline-flex min-h-9 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 px-2.5 font-mono text-xs font-medium"
               title="Subtract 15 seconds"
             >
-              <Minus className="mr-0.5 h-3 w-3" />
+              <Minus className="mr-0.5 h-3.5 w-3.5" strokeWidth={1.75} />
               15s
             </button>
             <button
               type="button"
               onClick={() => handleAdjustSeconds(30)}
-              className="app-btn inline-flex min-h-[34px] items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 px-2.5 font-mono text-[11px] font-semibold"
+              className="app-btn inline-flex min-h-9 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 px-2.5 font-mono text-xs font-medium"
               title="Add 30 seconds"
             >
-              <Plus className="mr-0.5 h-3 w-3" />
+              <Plus className="mr-0.5 h-3.5 w-3.5" strokeWidth={1.75} />
               30s
             </button>
             <button
@@ -226,11 +229,11 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
                 lastReportedRemainingRef.current = null;
                 onUpdateRemaining(null);
               }}
-              className="app-btn flex h-[34px] w-[34px] items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-slate-200"
+              className="app-btn flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-slate-200"
               aria-label="Skip rest timer"
               title="Dismiss timer"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
           </div>
         </div>
@@ -242,7 +245,7 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
                 key={preset}
                 type="button"
                 onClick={() => handleSelectPresetClick(preset)}
-                className={`min-h-[28px] rounded-md px-2 py-0.5 font-mono text-[11px] font-bold transition-colors ${
+                className={`min-h-8 rounded-md px-2.5 py-0.5 font-mono text-xs font-medium transition-colors ${
                   totalSeconds === preset
                     ? 'bg-emerald-500 text-obsidian-950'
                     : 'bg-white/10 text-slate-300 hover:bg-white/20'
@@ -255,9 +258,9 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
           <button
             type="button"
             onClick={() => handleSelectPresetClick(totalSeconds)}
-            className="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2 text-[11px] font-semibold text-slate-300 hover:text-white"
+            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-300 hover:text-white"
           >
-            <RotateCcw className="h-3 w-3" />
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Restart</span>
           </button>
         </div>

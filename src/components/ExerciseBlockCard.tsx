@@ -208,29 +208,29 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 shadow-sm">
       {/* Card Header */}
-      <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-white/[0.06] space-y-2.5">
+      <div className="p-4 border-b border-slate-100 dark:border-white/[0.06] space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <h2 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+              <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">
                 {block.exerciseName}
               </h2>
               {showReadyBadge && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[11px] font-medium">
                   ↗ Ready to Progress
                 </span>
               )}
               {block.isUnilateral && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200/70 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200/70 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-medium">
                   Start L
                 </span>
               )}
             </div>
 
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-zinc-400">
               {formattedPbSummary ? (
-                <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-700 dark:text-zinc-200">
-                  <Award className="h-3 w-3 text-amber-500" />
+                <span className="inline-flex items-center gap-1 font-mono font-medium text-slate-700 dark:text-zinc-200">
+                  <Award className="h-3.5 w-3.5 text-amber-500" strokeWidth={1.75} />
                   <span>PB: {formattedPbSummary}</span>
                 </span>
               ) : (
@@ -247,7 +247,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
             </div>
           </div>
 
-          <span className="font-mono text-[10px] uppercase font-bold text-slate-400 dark:text-zinc-500 shrink-0 pt-0.5">
+          <span className="font-mono text-xs font-medium text-slate-400 dark:text-zinc-500 shrink-0 pt-0.5">
             {unitSuffix}
           </span>
         </div>
@@ -258,38 +258,38 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
             type="button"
             aria-pressed={block.isUnilateral}
             onClick={() => onToggleUnilateral(block.id, !block.isUnilateral)}
-            className={`app-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+            className={`app-btn inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
               block.isUnilateral
                 ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                 : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-obsidian-800'
             }`}
           >
-            <SplitSquareHorizontal className="h-3.5 w-3.5" />
+            <SplitSquareHorizontal className="h-4 w-4" strokeWidth={1.75} />
             <span>Unilateral L/R</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenSwap(block)}
-            className="app-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 hover:bg-slate-100 dark:hover:bg-obsidian-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200"
+            className="app-btn inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 hover:bg-slate-100 dark:hover:bg-obsidian-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200"
           >
-            <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <ArrowLeftRight className="h-4 w-4 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
             <span>Swap</span>
           </button>
         </div>
       </div>
 
       {/* Micro-Increment Step Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-obsidian-850/60 border-b border-slate-100 dark:border-white/[0.06] px-3.5 py-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <span className="text-[11px] font-semibold text-slate-400 dark:text-zinc-500">Step</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-obsidian-850/60 border-b border-slate-100 dark:border-white/[0.06] px-4 py-2">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">Step</span>
           <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-200/60 dark:bg-obsidian-900 p-0.5">
             {incrementSteps.map((inc) => (
               <button
                 key={inc}
                 type="button"
                 onClick={() => setStepAmount(inc)}
-                className={`min-h-[30px] rounded-md px-2 py-0.5 font-mono text-[11px] font-bold transition-all ${
+                className={`min-h-8 rounded-md px-2 py-0.5 font-mono text-xs font-medium transition-colors ${
                   stepAmount === inc
                     ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-obsidian-950 shadow-sm'
                     : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -391,7 +391,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
               <div className="flex flex-wrap items-end justify-between gap-2">
                 {/* Weight */}
                 <div className="flex flex-col">
-                  <span className="mb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                  <span className="mb-1 text-xs font-medium text-slate-500 dark:text-zinc-400">
                     Load ({unitSuffix})
                   </span>
                   <div className="flex items-center gap-1">
@@ -432,8 +432,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                 {block.isUnilateral ? (
                   <div className="flex flex-wrap items-end gap-2">
                     <div className="flex flex-col">
-                      <span className="mb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                        L Reps
+                      <span className="mb-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                        L reps
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -473,8 +473,8 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                     </div>
 
                     <div className="flex flex-col">
-                      <span className="mb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                        R Reps
+                      <span className="mb-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                        R reps
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -515,7 +515,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                   </div>
                 ) : (
                   <div className="flex flex-col">
-                    <span className="mb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                    <span className="mb-1 text-xs font-medium text-slate-500 dark:text-zinc-400">
                       Reps
                     </span>
                     <div className="flex items-center gap-1">
@@ -560,7 +560,7 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                 <button
                   type="button"
                   onClick={() => handleToggleCompleted(set)}
-                  className={`app-btn flex h-10 w-10 items-center justify-center rounded-lg transition-all ${
+                  className={`app-btn flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
                     set.completed
                       ? 'bg-emerald-600 text-white shadow-sm'
                       : 'bg-white dark:bg-obsidian-900 border border-slate-200 dark:border-white/10 text-slate-400 hover:border-emerald-500 hover:text-emerald-600'
@@ -568,9 +568,9 @@ export const ExerciseBlockCard: React.FC<ExerciseBlockCardProps> = ({
                   aria-label={`Complete set ${set.setNumber}`}
                 >
                   {set.tag === 'fail' && set.completed ? (
-                    <Flame className="h-4 w-4" />
+                    <Flame className="h-4 w-4" strokeWidth={1.75} />
                   ) : (
-                    <Check className="h-4 w-4" strokeWidth={2.6} />
+                    <Check className="h-4 w-4" strokeWidth={1.75} />
                   )}
                 </button>
               </div>

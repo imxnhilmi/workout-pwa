@@ -56,10 +56,10 @@ export const WorkoutCalendarCard: React.FC<WorkoutCalendarCardProps> = ({ sessio
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <CalendarDays className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <CalendarDays className="h-4 w-4 shrink-0 text-slate-400 dark:text-zinc-500" strokeWidth={1.75} />
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Workout Calendar
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Workout calendar
             </h2>
             <p className="text-xs text-slate-500 dark:text-zinc-400">
               {calendarMonth.monthLabel} ·{' '}
@@ -76,7 +76,7 @@ export const WorkoutCalendarCard: React.FC<WorkoutCalendarCardProps> = ({ sessio
             <button
               type="button"
               onClick={handleJumpToday}
-              className="min-h-[32px] rounded-lg px-2 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+              className="min-h-8 rounded-lg px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
             >
               Today
             </button>
@@ -87,7 +87,7 @@ export const WorkoutCalendarCard: React.FC<WorkoutCalendarCardProps> = ({ sessio
             aria-label="Previous month"
             className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 dark:bg-obsidian-850 text-slate-600 dark:text-zinc-300 hover:bg-slate-200/80 dark:hover:bg-obsidian-800"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
           </button>
           <button
             type="button"
@@ -95,7 +95,7 @@ export const WorkoutCalendarCard: React.FC<WorkoutCalendarCardProps> = ({ sessio
             aria-label="Next month"
             className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 dark:bg-obsidian-850 text-slate-600 dark:text-zinc-300 hover:bg-slate-200/80 dark:hover:bg-obsidian-800"
           >
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -134,10 +134,10 @@ export const WorkoutCalendarCard: React.FC<WorkoutCalendarCardProps> = ({ sessio
                 aria-label={`${calendarMonth.monthLabel} ${day.day}, ${day.sessions.length} ${
                   day.sessions.length === 1 ? 'workout' : 'workouts'
                 } logged`}
-                className={`relative flex h-9 flex-col items-center justify-center rounded-xl font-mono text-xs font-bold tabular-nums transition-all active:scale-95 ${
+                className={`relative flex h-9 flex-col items-center justify-center rounded-xl font-mono text-xs font-semibold tabular-nums transition-[background-color,transform] active:scale-95 ${
                   isSelected
                     ? 'bg-emerald-600 text-white ring-2 ring-emerald-500/40 ring-offset-1 dark:ring-offset-obsidian-900'
-                    : 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/20 hover:bg-emerald-600'
+                    : 'bg-emerald-500 text-white shadow-sm hover:bg-emerald-600'
                 }`}
               >
                 <span>{day.day}</span>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Dumbbell, History, TrendingUp, User } from 'lucide-react';
+import { Dumbbell, Flame, History, TrendingUp, User } from 'lucide-react';
 import { ActiveWorkoutView } from './components/ActiveWorkoutView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { HistoryExportView } from './components/HistoryExportView';
@@ -303,14 +303,14 @@ export default function App() {
       {/* Sticky Frosted Top App Bar */}
       <header className="sticky top-0 z-20 h-14 bg-white/90 dark:bg-obsidian-900/90 backdrop-blur-md border-b border-slate-200/70 dark:border-white/[0.07]">
         <div className="mx-auto flex h-full max-w-xl items-center justify-between px-4">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <div
               className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 dark:bg-emerald-500 text-white dark:text-obsidian-950 shadow-sm"
               aria-hidden="true"
             >
-              <Dumbbell className="h-5 w-5" strokeWidth={2.3} />
+              <Dumbbell className="h-4 w-4" strokeWidth={1.75} />
             </div>
-            <span className="font-extrabold text-[17px] tracking-tight text-slate-900 dark:text-white">
+            <span className="font-semibold text-base tracking-tight text-slate-900 dark:text-white">
               GymLog
             </span>
           </div>
@@ -320,7 +320,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('workout')}
-                className="app-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+                className="app-btn inline-flex min-h-9 items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 <span>{activeSession.title}</span>
@@ -329,7 +329,7 @@ export default function App() {
               <>
                 {weekStreak.currentWeeks > 0 && (
                   <div
-                    className="inline-flex items-center gap-1 rounded-full border border-amber-200/70 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-1.5 font-mono text-xs font-bold text-amber-700 dark:text-amber-400"
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-200/70 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-1.5 font-mono text-xs font-semibold text-amber-700 dark:text-amber-400"
                     title={
                       weekStreak.bestWeeks > weekStreak.currentWeeks
                         ? `${weekStreak.currentWeeks}-week streak (Best: ${weekStreak.bestWeeks}w)`
@@ -337,14 +337,14 @@ export default function App() {
                     }
                     aria-label={`${weekStreak.currentWeeks} week streak`}
                   >
-                    <span aria-hidden="true">🔥</span>
+                    <Flame className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     <span className="tabular-nums">{weekStreak.currentWeeks}w</span>
                   </div>
                 )}
 
                 {authUser && syncStatus.state === 'synced' && (
                   <span
-                    className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-200/70 dark:border-emerald-500/25 bg-emerald-50/80 dark:bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
+                    className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-200/70 dark:border-emerald-500/25 bg-emerald-50/80 dark:bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"
                     title={syncStatus.detail ?? 'Synced'}
                   >
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
@@ -359,11 +359,11 @@ export default function App() {
                   className="app-btn flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 dark:bg-obsidian-850 hover:bg-slate-200/80 dark:hover:bg-obsidian-800 text-slate-700 dark:text-zinc-200"
                 >
                   {userInitial ? (
-                    <span className="font-bold text-sm text-emerald-700 dark:text-emerald-400">
+                    <span className="font-semibold text-sm text-emerald-700 dark:text-emerald-400">
                       {userInitial}
                     </span>
                   ) : (
-                    <User className="h-[18px] w-[18px]" strokeWidth={2.1} />
+                    <User className="h-4 w-4" strokeWidth={1.75} />
                   )}
                 </button>
               </>
@@ -464,7 +464,7 @@ export default function App() {
       {/* Floating Frosted-Glass Bottom Dock */}
       <nav
         aria-label="Bottom Navigation"
-        className="fixed bottom-4 inset-x-3.5 z-30 mx-auto max-w-md rounded-2xl border border-slate-200/80 dark:border-white/[0.1] bg-white/85 dark:bg-obsidian-900/85 backdrop-blur-xl p-1.5 shadow-lg shadow-slate-900/10 grid grid-cols-4 gap-1"
+        className="fixed bottom-4 inset-x-4 z-30 mx-auto max-w-md rounded-2xl border border-slate-200/80 dark:border-white/[0.1] bg-white/85 dark:bg-obsidian-900/85 backdrop-blur-xl p-1.5 shadow-lg shadow-slate-900/10 grid grid-cols-4 gap-1"
         style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
       >
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
@@ -475,13 +475,13 @@ export default function App() {
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => setActiveTab(id)}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-all ${
+              className={`min-h-12 flex flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-medium transition-colors ${
                 isActive
                   ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                   : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Icon className="h-5 w-5" strokeWidth={2.1} />
+              <Icon className="h-4 w-4" strokeWidth={1.75} />
               <span>{label}</span>
             </button>
           );

@@ -152,15 +152,15 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
       <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian-900 text-slate-900 dark:text-zinc-100 shadow-2xl sm:rounded-3xl">
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/[0.08] px-5 py-4">
           <div className="min-w-0 pr-3">
-            <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+            <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-slate-900 dark:text-white">
               {mode === 'swap' ? (
                 <>
-                  <ArrowLeftRight className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <ArrowLeftRight className="h-4 w-4 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
                   <span>Swap exercise</span>
                 </>
               ) : (
                 <>
-                  <PlusCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <PlusCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
                   <span>Add exercise</span>
                 </>
               )}
@@ -217,7 +217,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               <button
                 type="button"
                 onClick={() => setUnilateralChoice(false)}
-                className={`min-h-[32px] rounded-md px-3 py-1 text-xs font-bold transition-all ${
+                className={`min-h-8 rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
                   !effectiveUnilateralPreview
                     ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-obsidian-950 shadow-sm'
                     : 'text-slate-500 dark:text-zinc-400'
@@ -228,7 +228,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               <button
                 type="button"
                 onClick={() => setUnilateralChoice(true)}
-                className={`min-h-[32px] rounded-md px-3 py-1 text-xs font-bold transition-all ${
+                className={`min-h-8 rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
                   effectiveUnilateralPreview
                     ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-obsidian-950 shadow-sm'
                     : 'text-slate-500 dark:text-zinc-400'
@@ -258,7 +258,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
           {suggestedExercises.length > 0 && !trimmedQuery && (
             <div>
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+              <p className="mb-2 text-xs font-medium text-slate-500 dark:text-zinc-400">
                 Suggested alternatives
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -291,7 +291,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
           )}
 
           <div>
-            <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+            <p className="mb-2 text-xs font-medium text-slate-500 dark:text-zinc-400">
               Exercise library ({filteredExercises.length})
             </p>
             <div className="divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850">

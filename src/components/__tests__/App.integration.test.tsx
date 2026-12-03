@@ -127,7 +127,7 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Complete Workout/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Lower Session Saved!/i)).toBeInTheDocument();
+      expect(screen.getByText(/Lower Session Saved/i)).toBeInTheDocument();
       expect(screen.getByText(/Draft note persisted across tabs/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Copy as Text Log/i })).toBeInTheDocument();
     });
@@ -175,7 +175,7 @@ describe('Gym Workout Tracker PWA UI Integration', () => {
       />
     );
 
-    expect(screen.getByText(/REST COMPLETE!/i)).toBeInTheDocument();
+    expect(screen.getByText(/Rest complete/i)).toBeInTheDocument();
     expect(vibrateSpy).toHaveBeenCalledWith([200, 100, 200]);
 
     vi.useRealTimers();

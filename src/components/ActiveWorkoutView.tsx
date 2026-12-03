@@ -488,34 +488,34 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         {recentlyCompleted && (
           <section
             aria-label="Completed session summary"
-            className="overflow-hidden rounded-3xl border border-emerald-200/90 dark:border-emerald-500/30 bg-white dark:bg-obsidian-900 shadow-sm p-4 space-y-3"
+            className="overflow-hidden rounded-2xl border border-emerald-200/90 dark:border-emerald-500/30 bg-white dark:bg-obsidian-900 shadow-sm p-4 space-y-3"
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="h-5 w-5 shrink-0" />
-                <h2 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  {recentlyCompleted.title} Saved!
+                <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">
+                  {recentlyCompleted.title} Saved
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyText(recentlyCompleted)}
-                className="app-btn inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white shadow-sm"
+                className="app-btn inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white shadow-sm"
               >
                 {copiedId === recentlyCompleted.id ? (
                   <>
-                    <ClipboardCheck className="h-4 w-4" />
+                    <ClipboardCheck className="h-4 w-4" strokeWidth={1.75} />
                     <span>Copied</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="h-4 w-4" />
+                    <Copy className="h-4 w-4" strokeWidth={1.75} />
                     <span>Copy as Text Log</span>
                   </>
                 )}
               </button>
             </div>
-            <pre className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850 p-3.5 font-mono text-xs leading-relaxed text-slate-800 dark:text-zinc-200 whitespace-pre-wrap">
+            <pre className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-850 p-4 font-mono text-xs leading-relaxed text-slate-800 dark:text-zinc-200 whitespace-pre-wrap">
               {formatSessionAsText(recentlyCompleted, weightUnit)}
             </pre>
           </section>
@@ -523,11 +523,11 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
         {/* Overview & Interactive Status Pills */}
         <header>
-          <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+          <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
             Training splits
           </h1>
-          <p className="mt-1 text-[13px] text-slate-500 dark:text-zinc-400 leading-snug">
-            Pre-filled with your latest working weights and personal bests.
+          <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400 leading-snug">
+            Pre-filled with your latest working weights and personal bests
           </p>
 
           <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
@@ -536,19 +536,19 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               aria-pressed={readyOnly}
               aria-label={`Filter ready lifts (${readyToProgressCount})`}
               onClick={() => setReadyOnly((prev) => !prev)}
-              className={`shrink-0 min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all active:scale-95 ${readyOnly
+              className={`shrink-0 min-h-10 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium border transition-[background-color,border-color,color,transform] active:scale-95 ${readyOnly
                 ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-obsidian-950 border-emerald-600 dark:border-emerald-500 shadow-sm'
                 : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                 }`}
             >
-              <span className="font-bold">↗</span>
-              <span className="font-mono font-bold tabular-nums">{readyToProgressCount}</span>
+              <span className="font-semibold">↗</span>
+              <span className="font-mono font-semibold tabular-nums">{readyToProgressCount}</span>
               <span>ready to progress</span>
             </button>
 
-            <div className="shrink-0 min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white dark:bg-obsidian-900 border border-slate-200/80 dark:border-white/[0.08] text-slate-600 dark:text-zinc-300">
+            <div className="shrink-0 min-h-10 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium bg-white dark:bg-obsidian-900 border border-slate-200/80 dark:border-white/[0.08] text-slate-600 dark:text-zinc-300">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-500" />
-              <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+              <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
                 {completedSessionCount}
               </span>
               <span>logged</span>
@@ -585,18 +585,18 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   return (
                     <div
                       key={exId}
-                      className="py-2.5 flex items-center justify-between gap-2.5"
+                      className="py-2.5 flex items-center justify-between gap-2"
                     >
-                      <span className="min-w-0 truncate text-[13px] font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
-                        {String(originalIdx + 1).padStart(2, '0')}. {ex.name}
+                      <span className="min-w-0 truncate text-sm font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
+                        {originalIdx + 1}. {ex.name}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {stats?.readyToProgress && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[11px] font-medium">
                             ↗ Ready
                           </span>
                         )}
-                        <span className="font-mono text-xs font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
+                        <span className="font-mono text-xs font-medium text-slate-700 dark:text-zinc-300 tabular-nums">
                           {pbLabel ?? '—'}
                         </span>
                       </div>
@@ -604,8 +604,8 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   );
                 })
               ) : (
-                <p className="py-3 text-xs text-slate-400 dark:text-zinc-500 italic">
-                  No movements flagged ready in this split.
+                <p className="py-3 text-xs text-slate-400 dark:text-zinc-500">
+                  No movements flagged ready in this split
                 </p>
               );
 
@@ -613,21 +613,21 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               return (
                 <section
                   key={card.id}
-                  className="relative overflow-hidden bg-white dark:bg-obsidian-900 rounded-3xl border border-slate-200/90 dark:border-emerald-500/25 shadow-md shadow-slate-900/5 dark:shadow-none"
+                  className="relative overflow-hidden bg-white dark:bg-obsidian-900 rounded-2xl border border-slate-200/90 dark:border-emerald-500/25 shadow-sm"
                 >
-                  <div className="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-500" />
+                  <div className="h-1 w-full bg-emerald-500" />
                   <div className="p-4">
                     <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                         Up next
                       </span>
-                      <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
+                      <span className="font-mono text-xs text-slate-400 dark:text-zinc-500">
                         {card.exerciseIds.length} movements
                       </span>
                     </div>
 
-                    <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                    <h2 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
                       {card.title}
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -638,9 +638,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleStartTemplate(card.id)}
-                      className="app-btn mt-3.5 w-full min-h-[48px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/25 disabled:opacity-60"
+                      className="app-btn mt-4 w-full min-h-12 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
                     >
-                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.75} />
                       <span>{card.buttonLabel}</span>
                     </button>
 
@@ -655,19 +655,19 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             return (
               <section
                 key={card.id}
-                className="bg-white dark:bg-obsidian-900 rounded-3xl border border-slate-200/80 dark:border-white/[0.08] shadow-sm p-4"
+                className="bg-white dark:bg-obsidian-900 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] shadow-sm p-4"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
                         {card.title}
                       </h2>
-                      <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
+                      <span className="font-mono text-xs text-slate-400 dark:text-zinc-500">
                         {card.exerciseIds.length} movements
                       </span>
                       {splitReadyCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[11px] font-medium">
                           ↗ {splitReadyCount}
                         </span>
                       )}
@@ -687,7 +687,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                     className={`w-10 h-10 -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 transition-transform ${isCollapsed ? '-rotate-90' : ''
                       }`}
                   >
-                    <ChevronDown className="h-4 w-4" strokeWidth={2.4} />
+                    <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
                   </button>
                 </div>
 
@@ -695,9 +695,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handleStartTemplate(card.id)}
-                  className="app-btn mt-3 w-full min-h-[44px] rounded-xl bg-slate-100 dark:bg-obsidian-850 hover:bg-slate-200/80 dark:hover:bg-obsidian-800 text-slate-900 dark:text-zinc-100 font-bold text-xs flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="app-btn mt-3 w-full min-h-11 rounded-xl bg-slate-100 dark:bg-obsidian-850 hover:bg-slate-200/80 dark:hover:bg-obsidian-800 text-slate-900 dark:text-zinc-100 font-semibold text-xs flex items-center justify-center gap-2 disabled:opacity-60"
                 >
-                  <Play className="h-3 w-3 fill-current" />
+                  <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.75} />
                   <span>{card.buttonLabel}</span>
                 </button>
 
@@ -711,20 +711,20 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           })}
 
           {/* Custom Session Card */}
-          <section className="bg-white dark:bg-obsidian-900 rounded-3xl border border-dashed border-slate-300 dark:border-white/[0.16] p-4">
-            <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+          <section className="bg-white dark:bg-obsidian-900 rounded-2xl border border-dashed border-slate-300 dark:border-white/[0.16] p-4">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
               Custom session
             </h2>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Start from a blank slate and add exercises on the floor.
+              Start from a blank slate and add exercises on the floor
             </p>
             <button
               type="button"
               disabled={isBusy}
               onClick={() => void handleStartTemplate('custom')}
-              className="app-btn mt-3 w-full min-h-[46px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-obsidian-950 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
+              className="app-btn mt-3 w-full min-h-12 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-obsidian-950 font-semibold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
-              <Plus className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
+              <Plus className="h-4 w-4 text-emerald-400 dark:text-emerald-600" strokeWidth={1.75} />
               <span>Start Custom / Blank Session</span>
             </button>
           </section>
@@ -753,17 +753,17 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       )}
 
       {/* Logger Header Card */}
-      <section className="overflow-hidden rounded-3xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 shadow-sm">
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 shadow-sm">
         <div className="h-1 w-full bg-slate-100 dark:bg-obsidian-850">
           <div
-            className="h-full bg-emerald-500 transition-all duration-300"
+            className="h-full bg-emerald-500 transition-[width] duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>
         <div className="p-4 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
+              <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white truncate">
                 {activeSession.title}
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
@@ -771,7 +771,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                 <span>·</span>
                 <span>
                   Sets completed:{' '}
-                  <strong className="font-mono text-slate-900 dark:text-white tabular-nums">
+                  <strong className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
                     {completedSets}/{totalSets}
                   </strong>
                 </span>
@@ -782,7 +782,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void handleDiscardClick()}
-              className={`app-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-60 ${confirmDiscard
+              className={`app-btn inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-60 ${confirmDiscard
                 ? 'border-rose-500 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300'
                 : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-obsidian-850 text-slate-600 dark:text-zinc-300 hover:text-rose-600'
                 }`}
@@ -792,7 +792,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   : 'Discard active session'
               }
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
               <span>{confirmDiscard ? 'Confirm Discard?' : 'Discard'}</span>
             </button>
           </div>
@@ -801,9 +801,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             type="button"
             disabled={isBusy}
             onClick={() => void handleCompleteWorkout()}
-            className="app-btn w-full min-h-[46px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/25 disabled:opacity-60"
+            className="app-btn w-full min-h-12 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
           >
-            <CheckCircle2 className="h-4 w-4" />
+            <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
             <span>Complete Workout</span>
           </button>
         </div>
@@ -833,22 +833,22 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       </div>
 
       {/* Add Exercise & Session Notes */}
-      <section className="rounded-2xl border border-dashed border-slate-300 dark:border-white/[0.15] bg-white dark:bg-obsidian-900 p-4 space-y-3.5">
+      <section className="rounded-2xl border border-dashed border-slate-300 dark:border-white/[0.15] bg-white dark:bg-obsidian-900 p-4 space-y-4">
         <button
           type="button"
           onClick={() => setSwapModalState({ isOpen: true, mode: 'add' })}
-          className="app-btn flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-obsidian-950 text-xs font-bold"
+          className="app-btn flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-obsidian-950 text-xs font-semibold"
         >
-          <Plus className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
+          <Plus className="h-4 w-4 text-emerald-400 dark:text-emerald-600" strokeWidth={1.75} />
           <span>Add Exercise to Session</span>
         </button>
 
         <div>
           <label
             htmlFor="session-notes-input"
-            className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400"
+            className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-zinc-400"
           >
-            Session Notes
+            Session notes
           </label>
           <textarea
             id="session-notes-input"
